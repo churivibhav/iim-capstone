@@ -1,0 +1,33 @@
+# Runs the banking demo: the LiveKit voice agent and the web dashboard.
+# Usage: docker compose up --build   (then open http://localhost:3000)
+# See SETUP.md for prerequisites.
+
+services:
+  agent:
+    build:
+      context: ./agent
+      args:
+        # run as the host user so the agent can write the bind-mounted CSVs in data/
+        UID: ${UID:-1000}
+    env_file: ./agent/.env.local
+    environment:
+      BANK_DATA_DIR: /data
+      # the web app dispatches calls to this deployment; kept separate from the
+      # `lk agent dev --deployment dev-banking` used for local development
+      LIVEKIT_AGENT_DEPLOYMENT: compose-banking
+    volumes:
+      - ./data:/data
+    restart: unless-stopped
+
+  web:
+    build: ./web
+    env_file: ./web/.env.local
+    environment:
+      AGENT_DEPLOYMENT: compose-banking
+      # lets the bundled /api/token route issue tokens outside `next dev` (local demo only)
+      ALLOW_LOCAL_TOKEN_ENDPOINT: "true"
+    ports:
+      - "3000:3000"
+    depends_on:
+      - agent
+    restart: unless-stopped

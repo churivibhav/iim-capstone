@@ -1,5 +1,8 @@
 import { App } from '@/components/app/app';
 
+// Read the env vars below at request time, so a prebuilt Docker image picks up .env.local
+export const dynamic = 'force-dynamic';
+
 // Token source, in order of precedence: the LiveKit Cloud development token server
 // (LIVEKIT_TOKEN_SERVER_ID), the included token endpoint (LIVEKIT_URL, LIVEKIT_API_KEY,
 // LIVEKIT_API_SECRET), or the LiveKit homepage agent, which takes voice and text input only.

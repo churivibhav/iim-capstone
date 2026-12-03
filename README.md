@@ -1,160 +1,90 @@
-# iim-capstone
+# Sahyadri Bank: Multilingual Voice Customer Service
+
 IIM Mumbai Capstone Project
 
-A banking voice demo built on LiveKit Agents, with Sarvam for Indian-language speech. The repo has two parts:
+A voice agent that handles bank customer service calls in **English, Hindi, Marathi and Gujarati**. A web dashboard shows, live, what the agent looks up and changes.
 
-- [agent/](agent/): the Python voice agent (from `agent-starter-python`)
-- [web/](web/): the React web interface (from `agent-starter-react`)
+## The problem
 
-## Setup (Debian / WSL)
+Most Indian bank customers are more comfortable speaking their own language than English, but phone banking is still mostly English menus or long waits for an agent. This demo shows a voice agent that:
 
-### 1. Prepare Debian
+- answers in whichever language the caller speaks, and follows them if they switch mid-call;
+- verifies the caller with the last four digits of their account number and their date of birth;
+- blocks a lost or misused credit card, after the caller confirms;
+- issues a replacement card and confirms, or updates, the mailing address before shipping it;
+- reads out the account balance and recent transactions.
 
-```bash
-sudo apt update
-sudo apt install -y git curl ca-certificates build-essential
-```
+Every action is a real update to a dummy bank database. The dashboard shows the customer record filling in and an activity log of each step the agent takes.
 
-Work inside the Linux filesystem (e.g. `~/iim-capstone`), not under `/mnt/c`.
+## Tech used
 
-### 2. Install uv and the LiveKit CLI
+| Layer | Technology |
+|-------|------------|
+| Real-time audio and agent framework | [LiveKit Agents](https://docs.livekit.io/agents/) (Python) on LiveKit Cloud |
+| Speech to text | [Sarvam](https://www.sarvam.ai/) `saaras:v4`, which detects the language automatically |
+| Text to speech | Sarvam `bulbul:v3`; the voice switches to the caller's language on every turn |
+| LLM and tool calling | `openai/gpt-4.1-mini` through LiveKit Inference |
+| Web dashboard | Next.js 15, React 19, Tailwind CSS, LiveKit React components |
+| Bank database | CSV files (accounts, credit cards, transactions) |
+| Packaging | Docker Compose |
 
-```bash
-curl -LsSf https://astral.sh/uv/install.sh | sh
-curl -sSL https://get.livekit.io/cli | bash
-```
-
-Close and reopen the terminal, then verify:
-
-```bash
-uv --version
-lk --version
-git --version
-```
-
-If a command isn't found, check the installer output for PATH instructions.
-
-### 3. Install Node.js and pnpm
-
-Install nvm by following the [official nvm instructions](https://github.com/nvm-sh/nvm#installing-and-updating), reopen the terminal, then:
-
-```bash
-nvm install --lts
-nvm use --lts
-npm install --global pnpm
-node --version
-npm --version
-pnpm --version
-```
-
-### 4. Sign in to LiveKit
-
-```bash
-lk cloud auth
-```
-
-Follow the prompts to authenticate in the browser and select your LiveKit Cloud project. If the browser doesn't open from WSL, use the URL printed in the terminal.
-
-### 5. Voice agent ([agent/](agent/))
-
-The agent was created with:
-
-```bash
-lk agent init agent --template agent-starter-python
-```
-
-To run it:
-
-```bash
-cd agent
-lk agent dev --deployment dev-banking
-```
-
-The `--deployment` flag matters. By default `lk agent dev` registers under a random `dev-xxxxxxxx` deployment, and the web app (which targets `AGENT_DEPLOYMENT` in `web/.env.local`, set to `dev-banking`) would never reach it and would sit on "Waiting for agent". The CLI does not read `LIVEKIT_AGENT_DEPLOYMENT` from `.env.local`, so pass the flag. The Agent Console link works either way because it embeds the deployment.
-
-Open the Agent Console link printed in the terminal in your (Windows) browser, start a session, and allow microphone access. You should be able to talk to the general-purpose starter agent. Keep the terminal open while testing; press Ctrl+C to stop.
-
-### 6. Sarvam
-
-From the `agent` directory, install the plugin:
-
-```bash
-uv add "livekit-agents[sarvam]"
-```
-
-Add your key to `agent/.env.local`:
+## How it works
 
 ```
-SARVAM_API_KEY=your_sarvam_api_key_here
+Browser (web/)  ◄──── audio + transcript ────►  LiveKit Cloud room  ◄────►  Voice agent (agent/)
+      ▲                                                                       │  Sarvam STT → LLM + tools → Sarvam TTS
+      └──────── "bank.events" text stream: customer record, activity ────────┘  reads/writes data/*.csv
 ```
 
-The agent uses Sarvam `saaras:v4` for speech recognition, with automatic language detection, and Sarvam `bulbul:v3` for speech. The voice switches to whichever language the caller last spoke: English, Hindi, Marathi or Gujarati. The LLM is `openai/gpt-4.1-mini` through LiveKit Inference.
+1. The caller speaks into the browser, and the audio goes to the agent through a LiveKit room.
+2. Sarvam transcribes the speech and reports its language. The agent then switches Sarvam's voice to that language.
+3. The LLM decides what to do and calls tools such as `verify_customer`, `block_credit_card` or `get_account_balance`. The tools read and write the CSVs, and code, not the LLM, enforces that nothing happens before verification.
+4. Each tool call sends JSON events to the browser on the `bank.events` text stream. The dashboard renders them as the customer record and the activity log.
 
-### 7. Web interface ([web/](web/))
+## Project structure
 
-The web app was created with:
-
-```bash
-lk app create --template agent-starter-react --install web
+```
+.
+├── agent/                      # LiveKit voice agent (Python, uv)
+│   ├── src/
+│   │   ├── agent.py            # pipeline (Sarvam STT/TTS, LLM), tools, language switching
+│   │   ├── bank_db.py          # CSV-backed bank database
+│   │   ├── ui_events.py        # live events for the dashboard
+│   │   └── prompts/            # system prompt sections and greeting (Markdown)
+│   ├── tests/                  # pytest: database, dashboard events, agent behaviour
+│   ├── scenarios.yaml          # LiveKit simulation scenarios
+│   └── Dockerfile
+├── web/                        # Next.js dashboard
+│   ├── components/bank/        # call panel, customer record, activity log
+│   ├── hooks/useBankEvents.ts  # reads the agent's live events
+│   └── Dockerfile
+├── data/
+│   ├── seed/                   # original demo data (committed)
+│   └── *.csv                   # working copies the agent changes (git-ignored)
+├── scripts/reset_data.py       # restore data/ from data/seed/
+└── docker-compose.yml          # runs agent + web together
 ```
 
-To run it, in a second terminal:
+## Quick start
 
-```bash
-cd web
-pnpm dev
-```
-
-Make sure `web/.env.local` contains `AGENT_NAME="agent"` and `AGENT_DEPLOYMENT="dev-banking"` (it must match the `--deployment` value above). Once the agent is deployed to LiveKit Cloud, unset `AGENT_DEPLOYMENT` so the web app targets production.
-
-Open <http://localhost:3000> in your browser. Keep this terminal running, and make sure `lk agent dev` is also running in the first terminal. Start a session and allow microphone access. The browser handles the microphone, so no microphone configuration is needed inside Debian.
-
-## Banking demo
-
-The agent is Priya, a customer service agent at the fictional Sahyadri Bank. It verifies the caller using the last four digits of their account number and their date of birth. It can then list cards, block a card, issue a replacement, confirm or update the mailing address, and read recent transactions.
-
-### Demo data ([data/](data/))
-
-| File | Contents |
-|------|----------|
-| `accounts.csv` | 8 customers: name, account number, date of birth, contact details, mailing address, balance |
-| `credit_cards.csv` | Cards per account: network, variant, last 4 digits, status, delivery address of replacements |
-| `transactions.csv` | Recent account and card transactions |
-
-The agent writes changes back to `data/*.csv`, so you can open the files during the demo to show them. The pristine copies are in `data/seed/`. To restore them before each demo, run:
+With Docker Desktop running and `agent/.env.local` and `web/.env.local` filled in (see [SETUP.md](SETUP.md)):
 
 ```bash
 python3 scripts/reset_data.py
+docker compose up --build
 ```
 
-### Demo script
+Open <http://localhost:3000>, click **Start call** and allow microphone access.
 
-Call as Rahul Deshmukh, whose account ends in 4821 and whose date of birth is 12 April 1985. He has 2 cards: a Visa ending 4417 and a RuPay ending 9032. The Visa card has 3 suspicious foreign transactions on 1 and 2 December 2026. His address on file is in Kothrud, Pune, so you can say you've moved and give a new address.
+## Documentation
 
-The other test customers are:
-
-| Customer | Account ends | Date of birth | Language |
-|----------|--------------|---------------|----------|
-| Priya Sharma | 7593 | 25 August 1990 | Hindi |
-| Amit Patel | 6307 | 3 November 1978 | Gujarati, 2 cards |
-| Sneha Kulkarni | 9146 | 17 February 1993 | Marathi |
-
-The full list is in `data/seed/accounts.csv`.
-
-### Tests
-
-```bash
-cd agent
-uv run pytest
-lk agent simulate text --scenarios scenarios.yaml
-```
-
-Run `scripts/reset_data.py` after simulations, because they modify the data.
+- **[SETUP.md](SETUP.md):** accounts and keys, running with Docker Compose, local development without Docker, and troubleshooting.
+- **[DEMO.md](DEMO.md):** the demo script, test customers, prompts to try in each language, and automated tests.
 
 ## Roadmap
 
-1. Configure Sarvam for Hindi, Marathi, and Gujarati.
-2. Add the language selector and banking dashboard.
-3. ~~Create a database with fictional customer and card records~~ (CSV files in `data/`).
-4. Implement the card, address, replacement, forms, and internet-banking request tools.
+1. ~~Configure Sarvam for Hindi, Marathi and Gujarati~~ (done, with automatic language detection).
+2. ~~Banking dashboard~~ (done: live customer record and activity log).
+3. ~~Fictional customer and card records~~ (done: CSV files in `data/`).
+4. ~~Card block, replacement, address and balance tools~~ (done). Forms and internet-banking requests are still to do.
 5. Add RBI question answering with links to official sources.

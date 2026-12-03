@@ -61,6 +61,7 @@ Browser (web/)  ◄──── audio + transcript ────►  LiveKit Clou
 ├── data/
 │   ├── seed/                   # original demo data (committed)
 │   └── *.csv                   # working copies the agent changes (git-ignored)
+├── presentation/               # Slidev deck (slides.md, Mermaid diagrams)
 ├── scripts/reset_data.py       # restore data/ from data/seed/
 └── docker-compose.yml          # runs agent + web together
 ```
@@ -80,6 +81,7 @@ Open <http://localhost:3000>, click **Start call** and allow microphone access.
 
 - **[SETUP.md](SETUP.md):** accounts and keys, running with Docker Compose, local development without Docker, and troubleshooting.
 - **[DEMO.md](DEMO.md):** the demo script, test customers, prompts to try in each language, and automated tests.
+- **[PRESENT.md](PRESENT.md):** how to run and export the capstone presentation (a Slidev deck in `presentation/`).
 
 ## Roadmap
 

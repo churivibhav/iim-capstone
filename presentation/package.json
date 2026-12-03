@@ -1,0 +1,21 @@
+{
+  "name": "iim-capstone-presentation",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "slidev --open",
+    "build": "slidev build",
+    "export": "slidev export --output sahyadri-bank-demo.pdf",
+    "export:pptx": "slidev export --format pptx --output sahyadri-bank-demo.pptx"
+  },
+  "devDependencies": {
+    "@iconify-json/la": "^1.2.1",
+    "@iconify-json/logos": "^1.2.21",
+    "@iconify-json/simple-icons": "^1.2.105",
+    "@slidev/cli": "^53.2.1",
+    "@slidev/theme-default": "^0.25.0",
+    "playwright-chromium": "^1.65.2",
+    "slidev-theme-penguin": "^2.3.1",
+    "vite-svg-loader": "^5.1.3"
+  }
+}

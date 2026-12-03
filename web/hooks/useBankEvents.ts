@@ -1,0 +1,73 @@
+'use client';
+
+import { useMemo } from 'react';
+import { useSessionContext, useTextStream } from '@livekit/components-react';
+
+// Live events the agent publishes on this topic (see agent/src/ui_events.py)
+const TOPIC = 'bank.events';
+const MAX_ACTIVITY = 50;
+
+export type CardStatus = 'active' | 'blocked' | string;
+
+export interface CustomerCard {
+  last4: string;
+  network: string;
+  variant: string;
+  status: CardStatus;
+  issued_on: string;
+}
+
+export interface CustomerRecord {
+  type: 'customer';
+  verified: boolean;
+  name: string;
+  account_masked: string;
+  account_type: string;
+  branch: string;
+  mobile_masked: string;
+  address: string;
+  language_pref: string;
+  cards: CustomerCard[];
+}
+
+export interface ActivityEvent {
+  type: 'activity';
+  id: string;
+  tool: string;
+  status: 'started' | 'ok' | 'error';
+  summary: string;
+  duration_ms?: number;
+  ts: number;
+}
+
+interface LanguageEvent {
+  type: 'language';
+  code: string;
+}
+
+type BankEvent = CustomerRecord | ActivityEvent | LanguageEvent;
+
+export function useBankEvents() {
+  const { room } = useSessionContext();
+  const { textStreams } = useTextStream(TOPIC, { room });
+
+  return useMemo(() => {
+    let customer: CustomerRecord | null = null;
+    let language = 'en-IN';
+    const activity: ActivityEvent[] = [];
+
+    for (const stream of textStreams) {
+      let event: BankEvent;
+      try {
+        event = JSON.parse(stream.text);
+      } catch {
+        continue; // a partial or malformed message; skip it
+      }
+      if (event.type === 'customer') customer = event;
+      else if (event.type === 'language') language = event.code;
+      else if (event.type === 'activity') activity.push(event);
+    }
+
+    return { customer, language, activity: activity.slice(-MAX_ACTIVITY) };
+  }, [textStreams]);
+}

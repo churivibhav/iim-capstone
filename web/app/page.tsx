@@ -16,7 +16,6 @@ export default function Page() {
       tokenEndpoint={tokenEndpoint}
       agentName={process.env.AGENT_NAME}
       agentDeployment={process.env.AGENT_DEPLOYMENT}
-      isVideoInputSupported={!isHomepageAgent}
     />
   );
 }

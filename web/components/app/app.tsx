@@ -25,16 +25,9 @@ interface AppProps {
   tokenEndpoint: string;
   agentName?: string;
   agentDeployment?: string;
-  isVideoInputSupported: boolean;
 }
 
-export function App({
-  tokenServerId,
-  tokenEndpoint,
-  agentName,
-  agentDeployment,
-  isVideoInputSupported,
-}: AppProps) {
+export function App({ tokenServerId, tokenEndpoint, agentName, agentDeployment }: AppProps) {
   const tokenSource = useMemo(
     () =>
       tokenServerId
@@ -52,7 +45,7 @@ export function App({
     <AgentSessionProvider session={session}>
       <AppSetup />
       <main className="grid h-svh grid-cols-1 place-content-center">
-        <ViewController isVideoInputSupported={isVideoInputSupported} />
+        <ViewController />
       </main>
       <StartAudioButton label="Start Audio" />
       <Toaster

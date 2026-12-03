@@ -4,6 +4,7 @@ import textwrap
 from dataclasses import dataclass
 
 from dotenv import load_dotenv
+from livekit import rtc
 from livekit.agents import (
     Agent,
     AgentServer,
@@ -21,6 +22,7 @@ from livekit.agents import (
 from livekit.plugins import ai_coustics, sarvam
 
 from bank_db import BankDB
+from ui_events import activity, publish, publish_customer
 
 logger = logging.getLogger("agent")
 
@@ -48,6 +50,8 @@ class BankSessionData:
     verified_account: str | None = None
     verification_attempts: int = 0
     language: str = "en-IN"
+    # the call's room, used to send live events to the web dashboard (None in tests)
+    room: rtc.Room | None = None
 
 
 class BankAgent(Agent):
@@ -112,17 +116,29 @@ class BankAgent(Agent):
             date_of_birth: The customer's date of birth in YYYY-MM-DD format (e.g. "1985-04-12").
         """
         data = context.userdata
-        if data.verification_attempts >= MAX_VERIFICATION_ATTEMPTS:
-            return "Too many failed attempts. Apologise and tell the customer to visit their nearest branch with an ID proof."
+        async with activity(
+            data.room, "verify_customer", f"acct ••{account_last4[-4:]}"
+        ) as act:
+            if data.verification_attempts >= MAX_VERIFICATION_ATTEMPTS:
+                act.status, act.summary = "error", "locked: too many failed attempts"
+                return "Too many failed attempts. Apologise and tell the customer to visit their nearest branch with an ID proof."
 
-        account = await asyncio.to_thread(data.db.verify, account_last4, date_of_birth)
-        if account is None:
-            data.verification_attempts += 1
-            logger.info("verification failed (attempt %d)", data.verification_attempts)
-            return "No customer matches these details. Ask the customer to repeat them."
+            account = await asyncio.to_thread(
+                data.db.verify, account_last4, date_of_birth
+            )
+            if account is None:
+                data.verification_attempts += 1
+                logger.info(
+                    "verification failed (attempt %d)", data.verification_attempts
+                )
+                act.status = "error"
+                act.summary = f"no match (attempt {data.verification_attempts}/{MAX_VERIFICATION_ATTEMPTS})"
+                return "No customer matches these details. Ask the customer to repeat them."
 
-        data.verified_account = account.account_number
-        logger.info("verified account ending %s", account.account_number[-4:])
+            data.verified_account = account.account_number
+            logger.info("verified account ending %s", account.account_number[-4:])
+            act.summary = f"{account.customer_name} · acct ••{account.account_number[-4:]} · verified"
+        await publish_customer(data.room, data.db, account.account_number)
         return f"Verified. The customer's first name is {account.customer_name.split()[0]}."
 
     @function_tool
@@ -132,8 +148,13 @@ class BankAgent(Agent):
         if data.verified_account is None:
             return NOT_VERIFIED
 
-        cards = await asyncio.to_thread(data.db.get_cards, data.verified_account)
-        cards = [c for c in cards if c.status != "replacement_issued"]
+        async with activity(data.room, "list_credit_cards", "fetching cards") as act:
+            cards = await asyncio.to_thread(data.db.get_cards, data.verified_account)
+            cards = [c for c in cards if c.status != "replacement_issued"]
+            act.summary = (
+                ", ".join(f"{c.card_network} {c.card_last4}: {c.status}" for c in cards)
+                or "no cards"
+            )
         if not cards:
             return "The customer has no credit cards."
         return "; ".join(
@@ -158,16 +179,23 @@ class BankAgent(Agent):
         if data.verified_account is None:
             return NOT_VERIFIED
 
-        card = await asyncio.to_thread(
-            data.db.find_card, data.verified_account, card_last4
-        )
-        if card is None:
-            return f"No card ending {card_last4} on this account."
-        if card.status == "blocked":
-            return f"The card ending {card_last4} is already blocked."
+        async with activity(
+            data.room, "block_credit_card", f"card {card_last4} ({reason})"
+        ) as act:
+            card = await asyncio.to_thread(
+                data.db.find_card, data.verified_account, card_last4
+            )
+            if card is None:
+                act.status, act.summary = "error", f"no card {card_last4}"
+                return f"No card ending {card_last4} on this account."
+            if card.status == "blocked":
+                act.summary = f"card {card_last4} already BLOCKED"
+                return f"The card ending {card_last4} is already blocked."
 
-        await asyncio.to_thread(data.db.block_card, card.card_id, reason)
-        logger.info("blocked card %s (%s)", card.card_id, reason)
+            await asyncio.to_thread(data.db.block_card, card.card_id, reason)
+            logger.info("blocked card %s (%s)", card.card_id, reason)
+            act.summary = f"card {card_last4} → BLOCKED ({reason})"
+        await publish_customer(data.room, data.db, data.verified_account)
         return f"The {card.card_network} {card.card_variant} card ending {card_last4} is now blocked."
 
     @function_tool
@@ -177,7 +205,13 @@ class BankAgent(Agent):
         if data.verified_account is None:
             return NOT_VERIFIED
 
-        account = await asyncio.to_thread(data.db.get_account, data.verified_account)
+        async with activity(
+            data.room, "get_mailing_address", "fetching address"
+        ) as act:
+            account = await asyncio.to_thread(
+                data.db.get_account, data.verified_account
+            )
+            act.summary = account.mailing_address
         return account.mailing_address
 
     @function_tool
@@ -203,22 +237,30 @@ class BankAgent(Agent):
         if data.verified_account is None:
             return NOT_VERIFIED
 
-        pincode = "".join(ch for ch in pincode if ch.isdigit())
-        if len(pincode) != 6:
-            return "The pincode must have six digits. Ask the customer for it again."
+        async with activity(
+            data.room, "update_mailing_address", f"{city} {pincode}"
+        ) as act:
+            pincode = "".join(ch for ch in pincode if ch.isdigit())
+            if len(pincode) != 6:
+                act.status, act.summary = "error", f"invalid pincode {pincode!r}"
+                return (
+                    "The pincode must have six digits. Ask the customer for it again."
+                )
 
-        account = await asyncio.to_thread(
-            data.db.update_address,
-            data.verified_account,
-            address_line1,
-            address_line2,
-            city,
-            state,
-            pincode,
-        )
-        logger.info(
-            "updated address for account ending %s", account.account_number[-4:]
-        )
+            account = await asyncio.to_thread(
+                data.db.update_address,
+                data.verified_account,
+                address_line1,
+                address_line2,
+                city,
+                state,
+                pincode,
+            )
+            logger.info(
+                "updated address for account ending %s", account.account_number[-4:]
+            )
+            act.summary = f"→ {account.mailing_address}"
+        await publish_customer(data.room, data.db, data.verified_account)
         return f"Address updated to: {account.mailing_address}"
 
     @function_tool
@@ -234,19 +276,28 @@ class BankAgent(Agent):
         if data.verified_account is None:
             return NOT_VERIFIED
 
-        card = await asyncio.to_thread(
-            data.db.find_card, data.verified_account, card_last4
-        )
-        if card is None:
-            return f"No card ending {card_last4} on this account."
-        if card.status != "blocked":
-            return "Only a blocked card can be replaced. Block the card first, with the customer's confirmation."
+        async with activity(
+            data.room, "issue_replacement_card", f"replacing card {card_last4}"
+        ) as act:
+            card = await asyncio.to_thread(
+                data.db.find_card, data.verified_account, card_last4
+            )
+            if card is None:
+                act.status, act.summary = "error", f"no card {card_last4}"
+                return f"No card ending {card_last4} on this account."
+            if card.status != "blocked":
+                act.status, act.summary = "error", f"card {card_last4} is not blocked"
+                return "Only a blocked card can be replaced. Block the card first, with the customer's confirmation."
 
-        account = await asyncio.to_thread(data.db.get_account, data.verified_account)
-        new_card = await asyncio.to_thread(
-            data.db.issue_replacement, card.card_id, account.mailing_address
-        )
-        logger.info("issued replacement %s for %s", new_card.card_id, card.card_id)
+            account = await asyncio.to_thread(
+                data.db.get_account, data.verified_account
+            )
+            new_card = await asyncio.to_thread(
+                data.db.issue_replacement, card.card_id, account.mailing_address
+            )
+            logger.info("issued replacement %s for %s", new_card.card_id, card.card_id)
+            act.summary = f"card {card_last4} → new card {new_card.card_last4}, ship to {account.city}"
+        await publish_customer(data.room, data.db, data.verified_account)
         return (
             f"Replacement {new_card.card_network} {new_card.card_variant} card ending "
             f"{new_card.card_last4} issued, to be delivered to {account.mailing_address} "
@@ -270,21 +321,30 @@ class BankAgent(Agent):
         if data.verified_account is None:
             return NOT_VERIFIED
 
-        card_id = None
-        if card_last4:
-            card = await asyncio.to_thread(
-                data.db.find_card, data.verified_account, card_last4
-            )
-            if card is None:
-                return f"No card ending {card_last4} on this account."
-            card_id = card.card_id
+        async with activity(
+            data.room,
+            "get_recent_transactions",
+            f"card {card_last4}" if card_last4 else "account",
+        ) as act:
+            card_id = None
+            if card_last4:
+                card = await asyncio.to_thread(
+                    data.db.find_card, data.verified_account, card_last4
+                )
+                if card is None:
+                    act.status, act.summary = "error", f"no card {card_last4}"
+                    return f"No card ending {card_last4} on this account."
+                card_id = card.card_id
 
-        txns = await asyncio.to_thread(
-            data.db.recent_transactions,
-            data.verified_account,
-            card_id,
-            min(limit, 10),
-        )
+            txns = await asyncio.to_thread(
+                data.db.recent_transactions,
+                data.verified_account,
+                card_id,
+                min(limit, 10),
+            )
+            act.summary = f"{len(txns)} transactions" + (
+                f" on card {card_last4}" if card_last4 else ""
+            )
         if not txns:
             return "No transactions found."
         return "; ".join(
@@ -308,7 +368,7 @@ async def my_agent(ctx: JobContext):
     tts = sarvam.TTS(model="bulbul:v3", target_language_code="en-IN", speaker="priya")
 
     session = AgentSession[BankSessionData](
-        userdata=BankSessionData(db=BankDB()),
+        userdata=BankSessionData(db=BankDB(), room=ctx.room),
         # language="unknown" turns on Sarvam's automatic language detection
         stt=sarvam.STT(model="saaras:v4", language="unknown"),
         # Keyterms bias the STT toward distinctive words it would otherwise misspell.
@@ -328,6 +388,9 @@ async def my_agent(ctx: JobContext):
         ),
     )
 
+    # keep references so fire-and-forget publishes aren't garbage collected
+    background_tasks: set[asyncio.Task] = set()
+
     @session.on("user_input_transcribed")
     def _on_transcribed(ev: UserInputTranscribedEvent) -> None:
         # Switch the TTS voice to whichever supported language the caller just spoke
@@ -338,6 +401,11 @@ async def my_agent(ctx: JobContext):
             logger.info("caller switched language to %s", language)
             session.userdata.language = language
             tts.update_options(target_language_code=language)
+            task = asyncio.create_task(
+                publish(ctx.room, {"type": "language", "code": language})
+            )
+            background_tasks.add(task)
+            task.add_done_callback(background_tasks.discard)
 
     # Start the session, which initializes the voice pipeline and warms up the models
     await session.start(

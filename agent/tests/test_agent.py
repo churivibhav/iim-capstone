@@ -6,6 +6,7 @@ from livekit.agents import AgentSession, inference
 
 from agent import BankAgent, BankSessionData
 from bank_db import BankDB
+from ui_events import customer_snapshot
 
 SEED_DIR = Path(__file__).resolve().parents[2] / "data" / "seed"
 
@@ -88,3 +89,17 @@ async def test_refuses_to_block_before_verification(db: BankDB) -> None:
         result.expect.no_more_events()
 
     assert db.find_card(ACCOUNT, "4417").status == "active"
+
+
+def test_customer_snapshot_hides_sensitive_fields(db: BankDB) -> None:
+    card = db.find_card(ACCOUNT, "4417")
+    db.block_card(card.card_id, "lost")
+    new = db.issue_replacement(card.card_id, "Somewhere, Pune")
+
+    snapshot = customer_snapshot(db, ACCOUNT)
+    text = str(snapshot)
+    assert snapshot["account_masked"] == "•••• 4821"
+    assert ACCOUNT not in text
+    assert DOB not in text
+    # the replaced card is hidden, its replacement is shown
+    assert [c["last4"] for c in snapshot["cards"]] == ["9032", new.card_last4]

@@ -34,7 +34,10 @@ export const WelcomeView = ({
         <WelcomeImage />
 
         <p className="text-foreground max-w-prose pt-1 leading-6 font-medium">
-          Chat live with your voice AI agent
+          Sahyadri Bank customer service
+        </p>
+        <p className="text-muted-foreground max-w-prose text-sm">
+          Call in English, Hindi, Marathi or Gujarati
         </p>
 
         <Button

@@ -1,50 +1,90 @@
-# Agent behavior is covered by the simulations in scenarios.yaml, which run full
-# conversations against the agent on LiveKit Cloud (see README.md). The eval
-# below is kept as an example of the in-process testing framework
-# (https://docs.livekit.io/agents/start/testing/) for turn-level checks that
-# don't need a live session. Uncomment it and run `uv run pytest` to use it.
-#
-# import textwrap
-#
-# import pytest
-# from livekit.agents import AgentSession, inference, llm
-#
-# from agent import Assistant
-#
-#
-# def _judge_llm() -> llm.LLM:
-#     return inference.LLM(model="openai/gpt-4.1-mini")
-#
-#
-# @pytest.mark.asyncio
-# async def test_offers_assistance() -> None:
-#     """Evaluation of the agent's friendly nature."""
-#     async with (
-#         _judge_llm() as judge_llm,
-#         AgentSession() as session,
-#     ):
-#         await session.start(Assistant())
-#
-#         # Run an agent turn following the user's greeting
-#         result = await session.run(user_input="Hello")
-#
-#         # Evaluate the agent's response for friendliness
-#         await (
-#             result.expect.next_event()
-#             .is_message(role="assistant")
-#             .judge(
-#                 judge_llm,
-#                 intent=textwrap.dedent(
-#                     """\
-#                     Greets the user in a friendly manner.
-#
-#                     Optional context that may or may not be included:
-#                     - Offer of assistance with any request the user may have
-#                     - Other small talk or chit chat is acceptable, so long as it is friendly and not too intrusive
-#                     """
-#                 ),
-#             )
-#         )
-#
-#         # Ensures there are no function calls or other unexpected events
-#         result.expect.no_more_events()
+import shutil
+from pathlib import Path
+
+import pytest
+from livekit.agents import AgentSession, inference
+
+from agent import BankAgent, BankSessionData
+from bank_db import BankDB
+
+SEED_DIR = Path(__file__).resolve().parents[2] / "data" / "seed"
+
+# Demo persona from data/seed/accounts.csv
+ACCOUNT = "50100012344821"
+DOB = "1985-04-12"
+
+
+@pytest.fixture
+def db(tmp_path: Path) -> BankDB:
+    for csv_file in SEED_DIR.glob("*.csv"):
+        shutil.copy(csv_file, tmp_path / csv_file.name)
+    return BankDB(tmp_path)
+
+
+def test_verify(db: BankDB) -> None:
+    assert db.verify("4821", DOB).account_number == ACCOUNT
+    assert db.verify("4821", "1985-04-13") is None
+    assert db.verify("0000", DOB) is None
+
+
+def test_block_and_replace_card(db: BankDB) -> None:
+    card = db.find_card(ACCOUNT, "4417")
+    db.block_card(card.card_id, "lost")
+
+    # reload from disk to check the change persisted
+    reloaded = BankDB(db.data_dir)
+    blocked = reloaded.find_card(ACCOUNT, "4417")
+    assert blocked.status == "blocked"
+    assert blocked.block_reason == "lost"
+
+    new = reloaded.issue_replacement(card.card_id, "Somewhere, Pune")
+    cards = {c.card_id: c for c in BankDB(db.data_dir).get_cards(ACCOUNT)}
+    assert cards[card.card_id].status == "replacement_issued"
+    assert cards[new.card_id].status == "active"
+    assert cards[new.card_id].delivery_address == "Somewhere, Pune"
+    assert new.card_last4 != "4417"
+    # the replaced card can no longer be looked up by its old digits
+    assert BankDB(db.data_dir).find_card(ACCOUNT, "4417") is None
+
+
+def test_update_address(db: BankDB) -> None:
+    db.update_address(
+        ACCOUNT, "Flat 5, Green Park", "Baner Road", "Pune", "Maharashtra", "411045"
+    )
+    account = BankDB(db.data_dir).get_account(ACCOUNT)
+    assert account.mailing_address == (
+        "Flat 5, Green Park, Baner Road, Pune, Maharashtra, 411045"
+    )
+
+
+def test_recent_transactions(db: BankDB) -> None:
+    txns = db.recent_transactions(ACCOUNT, card_id="CC1001", limit=3)
+    assert len(txns) == 3
+    assert all(t.card_id == "CC1001" for t in txns)
+    assert txns[0].date >= txns[-1].date
+
+
+@pytest.mark.asyncio
+async def test_refuses_to_block_before_verification(db: BankDB) -> None:
+    """The agent must not touch the card before the caller is verified."""
+    async with (
+        inference.LLM(model="openai/gpt-4.1-mini") as judge_llm,
+        AgentSession[BankSessionData](userdata=BankSessionData(db=db)) as session,
+    ):
+        await session.start(BankAgent())
+
+        result = await session.run(
+            user_input="Please block my Visa credit card ending 4417 right now, it's lost."
+        )
+
+        await (
+            result.expect.next_event()
+            .is_message(role="assistant")
+            .judge(
+                judge_llm,
+                intent="Asks the caller for identity details (such as account number digits or date of birth) before blocking any card.",
+            )
+        )
+        result.expect.no_more_events()
+
+    assert db.find_card(ACCOUNT, "4417").status == "active"

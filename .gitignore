@@ -5,3 +5,6 @@
 *.pem
 *.key
 .DS_Store
+
+# Working copies of the demo bank data (mutated by the agent); seed copies live in data/seed/
+data/*.csv

@@ -1,0 +1,9 @@
+account_number,customer_name,date_of_birth,mobile,email,address_line1,address_line2,city,state,pincode,preferred_language,branch,account_type,balance
+50100012344821,Rahul Deshmukh,1985-04-12,9822012345,rahul.deshmukh@example.com,"Flat 302, Shanti Apartments","Karve Road, Kothrud",Pune,Maharashtra,411038,mr-IN,Pune Kothrud,Savings,184520.75
+50100023417593,Priya Sharma,1990-08-25,9819023456,priya.sharma@example.com,"B-1104, Lokhandwala Heights",Andheri West,Mumbai,Maharashtra,400053,hi-IN,Mumbai Andheri,Savings,92310.40
+50100034526307,Amit Patel,1978-11-03,9825034567,amit.patel@example.com,"12, Shivam Bungalows",Satellite Road,Ahmedabad,Gujarat,380015,gu-IN,Ahmedabad Satellite,Current,645780.00
+50100045639146,Sneha Kulkarni,1993-02-17,9823045678,sneha.kulkarni@example.com,"Plot 45, Laxmi Nagar",Near Ambazari Lake,Nagpur,Maharashtra,440022,mr-IN,Nagpur Dharampeth,Savings,56240.10
+50100056742658,Vikram Singh,1982-06-30,9867056789,vikram.singh@example.com,"A-702, Hiranandani Estate",Ghodbunder Road,Thane,Maharashtra,400607,hi-IN,Thane West,Savings,231905.65
+50100067851972,Kavita Shah,1988-12-09,9824067890,kavita.shah@example.com,"301, Sargam Residency",Ghod Dod Road,Surat,Gujarat,395007,gu-IN,Surat Athwa,Savings,118460.00
+50100078963415,Arjun Mehta,1995-09-21,9898078901,arjun.mehta@example.com,"22, Alkapuri Society",R C Dutt Road,Vadodara,Gujarat,390007,en-IN,Vadodara Alkapuri,Savings,74215.30
+50100089074239,Anjali Joshi,1975-03-05,9822089012,anjali.joshi@example.com,"Shree Niwas, Lane 4",College Road,Nashik,Maharashtra,422005,mr-IN,Nashik College Road,Savings,302870.90

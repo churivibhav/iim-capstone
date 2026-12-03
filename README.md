@@ -88,7 +88,7 @@ Add your key to `agent/.env.local`:
 SARVAM_API_KEY=your_sarvam_api_key_here
 ```
 
-This only prepares the dependency and key. The Python agent must still be modified to use Sarvam for speech recognition and speech generation; adding the key does not switch models. See the Sarvam integration guide in the LiveKit docs.
+The agent uses Sarvam `saaras:v4` for speech recognition, with automatic language detection, and Sarvam `bulbul:v3` for speech. The voice switches to whichever language the caller last spoke: English, Hindi, Marathi or Gujarati. The LLM is `openai/gpt-4.1-mini` through LiveKit Inference.
 
 ### 7. Web interface ([web/](web/))
 
@@ -109,10 +109,52 @@ Make sure `web/.env.local` contains `AGENT_NAME="agent"` and `AGENT_DEPLOYMENT="
 
 Open <http://localhost:3000> in your browser. Keep this terminal running, and make sure `lk agent dev` is also running in the first terminal. Start a session and allow microphone access. The browser handles the microphone, so no microphone configuration is needed inside Debian.
 
+## Banking demo
+
+The agent is Priya, a customer service agent at the fictional Sahyadri Bank. It verifies the caller using the last four digits of their account number and their date of birth. It can then list cards, block a card, issue a replacement, confirm or update the mailing address, and read recent transactions.
+
+### Demo data ([data/](data/))
+
+| File | Contents |
+|------|----------|
+| `accounts.csv` | 8 customers: name, account number, date of birth, contact details, mailing address, balance |
+| `credit_cards.csv` | Cards per account: network, variant, last 4 digits, status, delivery address of replacements |
+| `transactions.csv` | Recent account and card transactions |
+
+The agent writes changes back to `data/*.csv`, so you can open the files during the demo to show them. The pristine copies are in `data/seed/`. To restore them before each demo, run:
+
+```bash
+python3 scripts/reset_data.py
+```
+
+### Demo script
+
+Call as Rahul Deshmukh, whose account ends in 4821 and whose date of birth is 12 April 1985. He has 2 cards: a Visa ending 4417 and a RuPay ending 9032. The Visa card has 3 suspicious foreign transactions on 1 and 2 December 2026. His address on file is in Kothrud, Pune, so you can say you've moved and give a new address.
+
+The other test customers are:
+
+| Customer | Account ends | Date of birth | Language |
+|----------|--------------|---------------|----------|
+| Priya Sharma | 7593 | 25 August 1990 | Hindi |
+| Amit Patel | 6307 | 3 November 1978 | Gujarati, 2 cards |
+| Sneha Kulkarni | 9146 | 17 February 1993 | Marathi |
+
+The full list is in `data/seed/accounts.csv`.
+
+### Tests
+
+```bash
+cd agent
+uv run pytest
+lk agent simulate text --scenarios scenarios.yaml
+```
+
+Run `scripts/reset_data.py` after simulations, because they modify the data.
+
 ## Roadmap
 
 1. Configure Sarvam for Hindi, Marathi, and Gujarati.
 2. Add the language selector and banking dashboard.
-3. Create a SQLite database with fictional customer and card records.
+3. ~~Create a database with fictional customer and card records~~ (CSV files in `data/`).
 4. Implement the card, address, replacement, forms, and internet-banking request tools.
 5. Add RBI question answering with links to official sources.

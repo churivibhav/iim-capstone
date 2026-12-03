@@ -81,10 +81,26 @@ async def activity(
         )
 
 
-def customer_snapshot(db: BankDB, account_number: str) -> dict:
-    """The customer record as shown on the dashboard, without DOB or full numbers."""
+def format_inr(amount: str) -> str:
+    """Format a rupee amount with Indian digit grouping, e.g. 184520.75 -> ₹1,84,520.75."""
+    rupees, _, paise = f"{float(amount):.2f}".partition(".")
+    head, tail = rupees[:-3], rupees[-3:]
+    groups = []
+    while head:
+        groups.insert(0, head[-2:])
+        head = head[:-2]
+    return "₹" + ",".join([*groups, tail]) + "." + paise
+
+
+def customer_snapshot(
+    db: BankDB, account_number: str, include_balance: bool = False
+) -> dict:
+    """The customer record as shown on the dashboard, without DOB or full numbers.
+
+    The balance is only included once the agent has told the caller about it.
+    """
     account = db.get_account(account_number)
-    return {
+    snapshot = {
         "type": "customer",
         "verified": True,
         "name": account.customer_name,
@@ -106,12 +122,20 @@ def customer_snapshot(db: BankDB, account_number: str) -> dict:
             if c.status != "replacement_issued"
         ],
     }
+    if include_balance:
+        snapshot["balance"] = account.balance
+    return snapshot
 
 
 async def publish_customer(
-    room: rtc.Room | None, db: BankDB, account_number: str
+    room: rtc.Room | None,
+    db: BankDB,
+    account_number: str,
+    include_balance: bool = False,
 ) -> None:
     if room is None:
         return
-    snapshot = await asyncio.to_thread(customer_snapshot, db, account_number)
+    snapshot = await asyncio.to_thread(
+        customer_snapshot, db, account_number, include_balance
+    )
     await publish(room, snapshot)

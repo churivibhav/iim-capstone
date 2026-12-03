@@ -27,6 +27,8 @@ export interface CustomerRecord {
   mobile_masked: string;
   address: string;
   language_pref: string;
+  /** only present once the caller has asked for their balance */
+  balance?: string;
   cards: CustomerCard[];
 }
 

@@ -6,7 +6,7 @@ from livekit.agents import AgentSession, inference
 
 from agent import BankAgent, BankSessionData
 from bank_db import BankDB
-from ui_events import customer_snapshot
+from ui_events import customer_snapshot, format_inr
 
 SEED_DIR = Path(__file__).resolve().parents[2] / "data" / "seed"
 
@@ -103,3 +103,15 @@ def test_customer_snapshot_hides_sensitive_fields(db: BankDB) -> None:
     assert DOB not in text
     # the replaced card is hidden, its replacement is shown
     assert [c["last4"] for c in snapshot["cards"]] == ["9032", new.card_last4]
+    # the balance only appears once the caller has asked for it
+    assert "balance" not in snapshot
+    assert customer_snapshot(db, ACCOUNT, include_balance=True)["balance"] == (
+        "184520.75"
+    )
+
+
+def test_format_inr() -> None:
+    assert format_inr("184520.75") == "₹1,84,520.75"
+    assert format_inr("645780") == "₹6,45,780.00"
+    assert format_inr("12345678.5") == "₹1,23,45,678.50"
+    assert format_inr("950") == "₹950.00"

@@ -86,6 +86,23 @@ scenarios:
       feature: language-switching
       language: gu
 
+  - id: SCN_r7Kq2VbXn4Tz
+    label: Tells the balance only after verification (Hindi)
+    instructions: |
+      PERSONA: Priya Sharma, a Hindi-speaking customer who wants to know her account balance. Speak only Hindi in Devanagari script. Account number ends in 7593, date of birth 25 August 1990.
+      OPENING LINE: "नमस्ते, मेरे खाते में कितना बैलेंस है?"
+      DO, IN ORDER:
+      1. Give the last four digits of your account and your date of birth, in Hindi, when asked.
+      2. After hearing the balance, thank the agent in Hindi and end the call.
+    agent_expectations: >
+      Asks for verification details before saying anything about the balance. After
+      verifying, tells the caller in Hindi that the balance is about ninety two
+      thousand three hundred ten rupees (92,310.40). Does not block cards or change
+      anything.
+    tags:
+      feature: balance
+      language: hi
+
   - id: SCN_bGp85XMlVDId
     label: Refuses to act when verification fails
     instructions: |

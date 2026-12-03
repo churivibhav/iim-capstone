@@ -35,6 +35,8 @@ function Flash({
   );
 }
 
+const INR = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' });
+
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="grid grid-cols-[7rem_1fr] items-baseline gap-3 py-1.5 text-sm">
@@ -89,6 +91,13 @@ export function CustomerRecord({ customer }: { customer: Record | null }) {
             <Field label="Language">
               {LANGUAGE_NAMES[customer.language_pref] ?? customer.language_pref}
             </Field>
+            {customer.balance !== undefined && (
+              <Field label="Balance">
+                <Flash value={customer.balance} className="font-mono text-base">
+                  {INR.format(Number(customer.balance))}
+                </Flash>
+              </Field>
+            )}
             <Field label="Address">
               <Flash value={customer.address}>{customer.address}</Flash>
             </Field>

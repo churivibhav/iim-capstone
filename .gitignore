@@ -1,0 +1,7 @@
+# Safety net: never commit credentials, whatever the subproject ignore files say
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+.DS_Store

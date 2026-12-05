@@ -21,6 +21,7 @@ export interface CustomerRecord {
   type: 'customer';
   verified: boolean;
   name: string;
+  customer_id: string;
   account_masked: string;
   account_type: string;
   branch: string;
@@ -47,7 +48,34 @@ interface LanguageEvent {
   code: string;
 }
 
-type BankEvent = CustomerRecord | ActivityEvent | LanguageEvent;
+/** A simulated SMS to the registered mobile when the caller is on another number */
+export interface OtpEvent {
+  type: 'otp';
+  status: 'sent' | 'verified';
+  to_masked?: string;
+  code?: string;
+  ts: number;
+}
+
+export interface HandoffEvent {
+  type: 'handoff';
+  status: 'transferring' | 'connected';
+  agent_name: string;
+  reason?: string;
+}
+
+interface CallEndedEvent {
+  type: 'call_ended';
+  reason: string;
+}
+
+type BankEvent =
+  | CustomerRecord
+  | ActivityEvent
+  | LanguageEvent
+  | OtpEvent
+  | HandoffEvent
+  | CallEndedEvent;
 
 export function useBankEvents() {
   const { room } = useSessionContext();
@@ -56,6 +84,10 @@ export function useBankEvents() {
   return useMemo(() => {
     let customer: CustomerRecord | null = null;
     let language = 'en-IN';
+    let otp: OtpEvent | null = null;
+    let otpVerified = false;
+    let handoff: HandoffEvent | null = null;
+    let callEnded: CallEndedEvent | null = null;
     const activity: ActivityEvent[] = [];
 
     for (const stream of textStreams) {
@@ -68,8 +100,22 @@ export function useBankEvents() {
       if (event.type === 'customer') customer = event;
       else if (event.type === 'language') language = event.code;
       else if (event.type === 'activity') activity.push(event);
+      else if (event.type === 'handoff') handoff = event;
+      else if (event.type === 'call_ended') callEnded = event;
+      else if (event.type === 'otp') {
+        // a 'verified' event marks the last SMS sent as verified
+        if (event.status === 'sent') otp = event;
+        otpVerified = event.status === 'verified';
+      }
     }
 
-    return { customer, language, activity: activity.slice(-MAX_ACTIVITY) };
+    return {
+      customer,
+      language,
+      otp: otp && otpVerified ? { ...otp, status: 'verified' as const } : otp,
+      handoff,
+      callEnded,
+      activity: activity.slice(-MAX_ACTIVITY),
+    };
   }, [textStreams]);
 }

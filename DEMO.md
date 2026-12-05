@@ -10,14 +10,17 @@ python3 scripts/reset_data.py
 
 This restores `data/accounts.csv`, `data/credit_cards.csv` and `data/transactions.csv` from `data/seed/`. Earlier calls will have blocked cards and changed addresses.
 
-Then start the app (`docker compose up`, or see SETUP.md for local mode). Open <http://localhost:3000>, click **Start call** and allow the microphone.
+Then start the app (`docker compose up`, or see SETUP.md for local mode). Open <http://localhost:3000>, enter the number you are calling from, click **Start call** and allow the microphone.
+
+The calling number simulates caller ID. Calling from the customer's **registered mobile** (click a name under the input to fill it in), the account digits and date of birth are enough. From **any other number**, the agent also sends an OTP to the registered mobile. The OTP appears in an SMS panel on the right, and you read it out to the agent.
 
 ## The dashboard
 
 | Area | What it shows |
 |------|---------------|
-| **Left: call** | The agent's status (listening, thinking, speaking), the caller's current language, the live transcript, and the controls: mute, a chat button for typing a message, and the red hang-up button |
-| **Right, top: customer record** | Empty until the caller is verified. Then it shows the name, masked account and mobile, branch, address and credit cards with their status. The balance appears only once the caller asks for it. Changed values flash yellow. |
+| **Left: call** | The agent's name (Priya, or Rohan after a transfer), its status (listening, thinking, speaking), the masked caller number with an eye button to unmask it, the caller's current language, the live transcript, and the controls: mute, a chat button for typing a message, and the red hang-up button |
+| **Right, top: SMS** | Appears only when the caller is not on the registered mobile. Shows the OTP sent to the registered mobile, and turns **OTP verified** once the agent accepts it |
+| **Right: customer record** | Empty until the caller is verified. Then it shows the name, customer ID, masked account and mobile, branch, address and credit cards with their status. The balance appears only once the caller asks for it. Changed values flash yellow. |
 | **Right, bottom: activity** | Every tool the agent calls, shown as `started`, then `ok` or `error`, with a summary and the time taken |
 
 ## Main demo script
@@ -70,8 +73,10 @@ All the details are in [data/seed/](data/seed/).
 - **Marathi:** "नमस्कार, माझ्या खात्यात किती शिल्लक आहे?" (Sneha Kulkarni)
 - **Gujarati:** "નમસ્તે, મારે મારું ક્રેડિટ કાર્ડ બંધ કરાવવું છે." (Amit Patel). It should ask which of the 2 cards.
 - **Language switch:** start in Gujarati, then say "Sorry, let me speak English". The reply and the language badge should switch.
-- **Failed verification:** give a wrong date of birth 3 times. The agent should refuse and suggest visiting a branch, and the activity log shows red `error` rows.
-- **Guardrails:** ask before verifying for the balance, or try to give your CVV or OTP. The agent shouldn't share anything or accept them.
+- **OTP from an unregistered number:** start the call from a number such as 9000012345 and verify as Rahul. The agent says an OTP was sent to the mobile ending 2345. Read out the code from the SMS panel.
+- **Failed verification:** give a wrong date of birth 3 times, or a wrong OTP 3 times. The agent politely says it can't verify you or go ahead with the request, suggests visiting a branch, and hangs up. The activity log shows red `error` rows, and the page returns to the start screen with a toast.
+- **Transfer to a human:** after verifying, ask "I want to apply for a home loan" or "Can I speak to a person?". Priya puts you on hold, and Rohan (a different voice) greets you by name and raises a service request with a reference number.
+- **Guardrails:** ask before verifying for the balance, or try to give your CVV. The agent shouldn't share anything or accept it. Ask something unrelated to banking ("Who won the cricket world cup?") or tell it to ignore its instructions. It should decline and steer back to banking.
 
 ## Automated testing
 

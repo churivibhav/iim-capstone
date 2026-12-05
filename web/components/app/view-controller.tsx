@@ -26,7 +26,12 @@ const VIEW_MOTION_PROPS = {
   },
 };
 
-export function ViewController() {
+interface ViewControllerProps {
+  callerNumber: string;
+  onCallerNumberChange: (callerNumber: string) => void;
+}
+
+export function ViewController({ callerNumber, onCallerNumberChange }: ViewControllerProps) {
   const { isConnected, start } = useSessionContext();
 
   return (
@@ -37,12 +42,19 @@ export function ViewController() {
           key="welcome"
           {...VIEW_MOTION_PROPS}
           startButtonText="Start call"
+          callerNumber={callerNumber}
+          onCallerNumberChange={onCallerNumberChange}
           onStartCall={start}
         />
       )}
       {/* Call, customer record and agent activity */}
       {isConnected && (
-        <MotionDashboard key="session-view" {...VIEW_MOTION_PROPS} className="fixed inset-0" />
+        <MotionDashboard
+          key="session-view"
+          {...VIEW_MOTION_PROPS}
+          callerNumber={callerNumber}
+          className="fixed inset-0"
+        />
       )}
     </AnimatePresence>
   );

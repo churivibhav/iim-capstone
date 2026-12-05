@@ -27,6 +27,11 @@ def load(name: str, **values: str) -> str:
     )
 
 
-def instructions(**values: str) -> str:
-    """The agent's full system prompt, assembled from its sections."""
-    return "\n\n".join(load(name, **values) for name in INSTRUCTION_SECTIONS)
+def instructions(persona: str = "persona", **values: str) -> str:
+    """The agent's full system prompt, assembled from its sections.
+
+    `persona` swaps the first section, e.g. "human_persona" for the colleague a call
+    is transferred to.
+    """
+    sections = [persona, *INSTRUCTION_SECTIONS[1:]]
+    return "\n\n".join(load(name, **values) for name in sections)

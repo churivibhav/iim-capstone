@@ -1,15 +1,35 @@
 'use client';
 
+import { useEffect } from 'react';
+import { toast } from 'sonner';
 import { useBankEvents } from '@/hooks/useBankEvents';
 import { cn } from '@/lib/shadcn/utils';
 import { ActivityLog } from './activity-log';
 import { CallPanel } from './call-panel';
 import { CustomerRecord } from './customer-record';
+import { SmsPanel } from './sms-panel';
 
 export const BANK_NAME = 'Sahyadri Bank';
 
-export function BankDashboard({ className, ref, ...props }: React.ComponentProps<'div'>) {
-  const { customer, activity, language } = useBankEvents();
+const CALL_ENDED_MESSAGES: { [reason: string]: string } = {
+  verification_failed: 'Call ended: the caller could not be verified.',
+};
+
+export function BankDashboard({
+  callerNumber,
+  className,
+  ref,
+  ...props
+}: React.ComponentProps<'div'> & { callerNumber: string }) {
+  const { customer, activity, language, otp, handoff, callEnded } = useBankEvents();
+
+  // the agent is about to hang up; the toast outlives the dashboard
+  const callEndedReason = callEnded?.reason;
+  useEffect(() => {
+    if (callEndedReason) {
+      toast.warning(CALL_ENDED_MESSAGES[callEndedReason] ?? 'Call ended by the bank.');
+    }
+  }, [callEndedReason]);
 
   return (
     <div
@@ -28,9 +48,15 @@ export function BankDashboard({ className, ref, ...props }: React.ComponentProps
 
       {/* one row that fills the remaining height, so panels scroll inside rather than grow */}
       <div className="grid gap-4 lg:min-h-0 lg:flex-1 lg:grid-cols-3 lg:grid-rows-[minmax(0,1fr)]">
-        <CallPanel bankName={BANK_NAME} language={language} />
+        <CallPanel
+          bankName={BANK_NAME}
+          language={language}
+          callerNumber={callerNumber}
+          handoff={handoff}
+        />
 
         <div className="flex min-h-[36rem] flex-col gap-4 lg:col-span-2 lg:min-h-0">
+          {otp && <SmsPanel bankName={BANK_NAME} otp={otp} />}
           <CustomerRecord customer={customer} />
           <ActivityLog activity={activity} />
         </div>

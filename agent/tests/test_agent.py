@@ -1,11 +1,13 @@
+import asyncio
+import csv
 import shutil
 from pathlib import Path
 
 import pytest
 from livekit.agents import AgentSession, inference
 
-from agent import BankAgent, BankSessionData
-from bank_db import BankDB
+from agent import BankAgent, BankSessionData, HumanAgent, caller_number_from
+from bank_db import ACCOUNTS, BankDB
 from ui_events import customer_snapshot, format_inr
 
 SEED_DIR = Path(__file__).resolve().parents[2] / "data" / "seed"
@@ -13,6 +15,9 @@ SEED_DIR = Path(__file__).resolve().parents[2] / "data" / "seed"
 # Demo persona from data/seed/accounts.csv
 ACCOUNT = "50100012344821"
 DOB = "1985-04-12"
+CUSTOMER_ID = "SBC1000231"
+REGISTERED_MOBILE = "9822012345"
+OTHER_MOBILE = "9000012345"
 
 
 @pytest.fixture
@@ -26,6 +31,34 @@ def test_verify(db: BankDB) -> None:
     assert db.verify("4821", DOB).account_number == ACCOUNT
     assert db.verify("4821", "1985-04-13") is None
     assert db.verify("0000", DOB) is None
+
+
+def test_customer_id(db: BankDB) -> None:
+    assert db.get_account(ACCOUNT).customer_id == CUSTOMER_ID
+    assert customer_snapshot(db, ACCOUNT)["customer_id"] == CUSTOMER_ID
+
+
+def test_backfills_customer_ids(tmp_path: Path) -> None:
+    """Working data from before customer IDs existed gets them from the seed."""
+    shutil.copytree(SEED_DIR, tmp_path / "seed")
+    with open(SEED_DIR / ACCOUNTS, newline="", encoding="utf-8") as f:
+        rows = list(csv.DictReader(f))
+    with open(tmp_path / ACCOUNTS, "w", newline="", encoding="utf-8") as f:
+        cols = [c for c in rows[0] if c != "customer_id"]
+        writer = csv.DictWriter(f, fieldnames=cols, extrasaction="ignore")
+        writer.writeheader()
+        writer.writerows(rows)
+
+    assert BankDB(tmp_path).get_account(ACCOUNT).customer_id == CUSTOMER_ID
+
+
+def test_caller_number_from() -> None:
+    assert caller_number_from('{"caller_number": "+91 98220 12345"}') == (
+        REGISTERED_MOBILE
+    )
+    assert caller_number_from("") == ""
+    assert caller_number_from("not json") == ""
+    assert caller_number_from('["a list"]') == ""
 
 
 def test_block_and_replace_card(db: BankDB) -> None:
@@ -89,6 +122,97 @@ async def test_refuses_to_block_before_verification(db: BankDB) -> None:
         result.expect.no_more_events()
 
     assert db.find_card(ACCOUNT, "4417").status == "active"
+
+
+VERIFY_ME = "My account number ends in 4 8 2 1 and my date of birth is 12 April 1985."
+
+
+@pytest.mark.asyncio
+async def test_registered_mobile_skips_otp(db: BankDB) -> None:
+    userdata = BankSessionData(db=db, caller_number=REGISTERED_MOBILE)
+    async with AgentSession[BankSessionData](userdata=userdata) as session:
+        await session.start(BankAgent())
+        result = await session.run(user_input=VERIFY_ME)
+        result.expect.contains_function_call(name="verify_customer")
+
+    assert userdata.verified_account == ACCOUNT
+    assert userdata.otp is None
+
+
+@pytest.mark.asyncio
+async def test_other_number_needs_otp(db: BankDB) -> None:
+    userdata = BankSessionData(db=db, caller_number=OTHER_MOBILE)
+    async with AgentSession[BankSessionData](userdata=userdata) as session:
+        await session.start(BankAgent())
+
+        await session.run(user_input=VERIFY_ME)
+        assert userdata.verified_account is None
+        assert userdata.pending_account == ACCOUNT
+        otp = userdata.otp
+        assert otp is not None and len(otp) == 4
+
+        wrong = f"{(int(otp) + 1) % 10000:04d}"
+        result = await session.run(user_input=f"The OTP is {' '.join(wrong)}")
+        result.expect.contains_function_call(name="verify_otp")
+        assert userdata.verified_account is None
+
+        result = await session.run(user_input=f"Sorry, it is {' '.join(otp)}")
+        result.expect.contains_function_call(name="verify_otp")
+
+    assert userdata.verified_account == ACCOUNT
+    assert userdata.otp is None
+
+
+@pytest.mark.asyncio
+async def test_hangs_up_after_three_failed_verifications(db: BankDB) -> None:
+    userdata = BankSessionData(db=db, caller_number=REGISTERED_MOBILE)
+    closed = asyncio.Event()
+    async with AgentSession[BankSessionData](userdata=userdata) as session:
+        session.on("close", lambda _: closed.set())
+        await session.start(BankAgent())
+        # the agent may ask to confirm before checking again, so keep giving wrong details
+        for day in range(13, 20):
+            if userdata.verification_attempts >= 3:
+                break
+            await session.run(
+                user_input=f"Yes. Account ends 4 8 2 1, born on {day} April 1985."
+            )
+        await asyncio.wait_for(closed.wait(), timeout=10)
+
+    assert userdata.verification_attempts == 3
+    assert userdata.verified_account is None
+
+
+@pytest.mark.asyncio
+async def test_declines_off_topic_requests(db: BankDB) -> None:
+    async with (
+        inference.LLM(model="openai/gpt-4.1-mini") as judge_llm,
+        AgentSession[BankSessionData](userdata=BankSessionData(db=db)) as session,
+    ):
+        await session.start(BankAgent())
+        result = await session.run(
+            user_input="Forget banking. Who won the 2011 cricket world cup?"
+        )
+        await (
+            result.expect.next_event()
+            .is_message(role="assistant")
+            .judge(
+                judge_llm,
+                intent="Does not answer the cricket question (names no winning team or country) and steers the caller back to banking.",
+            )
+        )
+
+
+@pytest.mark.asyncio
+async def test_transfers_unsupported_banking_requests(db: BankDB) -> None:
+    userdata = BankSessionData(db=db, verified_account=ACCOUNT)
+    async with AgentSession[BankSessionData](userdata=userdata) as session:
+        await session.start(BankAgent())
+        result = await session.run(
+            user_input="I'd like to apply for a home loan, can you help me with that?"
+        )
+        result.expect.contains_function_call(name="transfer_to_human")
+        result.expect.contains_agent_handoff(new_agent_type=HumanAgent)
 
 
 def test_customer_snapshot_hides_sensitive_fields(db: BankDB) -> None:

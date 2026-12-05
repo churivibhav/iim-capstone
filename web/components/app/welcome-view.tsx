@@ -18,16 +18,29 @@ function WelcomeImage() {
   );
 }
 
+// Registered mobiles from data/seed/accounts.csv, to try the call without an OTP
+const DEMO_CALLERS = [
+  { name: 'Rahul', mobile: '9822012345' },
+  { name: 'Priya', mobile: '9819023456' },
+  { name: 'Amit', mobile: '9825034567' },
+];
+
 interface WelcomeViewProps {
   startButtonText: string;
+  callerNumber: string;
+  onCallerNumberChange: (callerNumber: string) => void;
   onStartCall: () => void;
 }
 
 export const WelcomeView = ({
   startButtonText,
+  callerNumber,
+  onCallerNumberChange,
   onStartCall,
   ref,
 }: React.ComponentProps<'div'> & WelcomeViewProps) => {
+  const isValid = /^[6-9]\d{9}$/.test(callerNumber);
+
   return (
     <div ref={ref}>
       <section className="bg-background flex flex-col items-center justify-center text-center">
@@ -40,13 +53,57 @@ export const WelcomeView = ({
           Call in English, Hindi, Marathi or Gujarati
         </p>
 
-        <Button
-          size="lg"
-          onClick={onStartCall}
-          className="mt-6 w-64 rounded-full font-mono text-xs font-bold tracking-wider uppercase"
+        <form
+          className="mt-6 flex w-64 flex-col gap-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (isValid) onStartCall();
+          }}
         >
-          {startButtonText}
-        </Button>
+          <label className="flex flex-col gap-1.5 text-left">
+            <span className="text-muted-foreground text-xs font-semibold tracking-wider uppercase">
+              Calling from
+            </span>
+            <div className="bg-background focus-within:ring-ring flex items-center rounded-full border px-4 focus-within:ring-2">
+              <span className="text-muted-foreground font-mono text-sm">+91</span>
+              <input
+                type="tel"
+                inputMode="numeric"
+                autoComplete="tel-national"
+                placeholder="98XXXXXXXX"
+                maxLength={10}
+                value={callerNumber}
+                onChange={(e) => onCallerNumberChange(e.target.value.replace(/\D/g, ''))}
+                className="w-full bg-transparent py-2.5 pl-2 font-mono text-sm tracking-wider outline-none"
+              />
+            </div>
+          </label>
+          <Button
+            type="submit"
+            size="lg"
+            disabled={!isValid}
+            className="rounded-full font-mono text-xs font-bold tracking-wider uppercase"
+          >
+            {startButtonText}
+          </Button>
+        </form>
+
+        <p className="text-muted-foreground mt-4 max-w-xs text-xs leading-5">
+          Registered mobiles:{' '}
+          {DEMO_CALLERS.map(({ name, mobile }, i) => (
+            <span key={mobile}>
+              {i > 0 && ', '}
+              <button
+                type="button"
+                onClick={() => onCallerNumberChange(mobile)}
+                className="hover:text-foreground underline underline-offset-2"
+              >
+                {name}
+              </button>
+            </span>
+          ))}
+          . Any other number is verified with an OTP.
+        </p>
       </section>
 
       <div className="fixed bottom-5 left-0 flex w-full items-center justify-center">

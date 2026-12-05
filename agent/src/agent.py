@@ -1,5 +1,8 @@
 import asyncio
+import json
 import logging
+import random
+import time
 from dataclasses import dataclass
 from datetime import date
 
@@ -17,6 +20,7 @@ from livekit.agents import (
     cli,
     function_tool,
     inference,
+    llm,
     room_io,
 )
 from livekit.plugins import ai_coustics, sarvam
@@ -44,12 +48,51 @@ MAX_VERIFICATION_ATTEMPTS = 3
 
 NOT_VERIFIED = "The customer is not verified yet. Verify them before doing this."
 
+VERIFICATION_FAILED = (
+    "Verification failed too many times and the call will now end. In the customer's "
+    "language, politely say you could not verify their identity, so you cannot proceed "
+    "with their request. Suggest they visit their nearest branch with an ID proof, "
+    "thank them for calling and say goodbye. Say nothing else."
+)
+
+# The simulated human colleague that calls are transferred to, and their Sarvam voice
+HUMAN_AGENT_NAME = "Rohan"
+HUMAN_AGENT_VOICE = "rohan"
+HOLD_SECONDS = 2.0
+
+# Spoken in Priya's voice before the transfer, in the caller's current language
+HOLD_MESSAGES = {
+    "en-IN": "Please stay on the line while I transfer your call to my senior colleague.",
+    "hi-IN": "कृपया लाइन पर बने रहिए, मैं आपकी कॉल अपने वरिष्ठ सहकर्मी को ट्रांसफर कर रही हूँ।",
+    "mr-IN": "कृपया लाइनवर थांबा, मी तुमचा कॉल माझ्या वरिष्ठ सहकाऱ्याकडे ट्रान्सफर करत आहे.",
+    "gu-IN": "કૃપા કરીને લાઇન પર રહો, હું તમારો કૉલ મારા વરિષ્ઠ સહકર્મીને ટ્રાન્સફર કરું છું.",
+}
+
+
+def caller_number_from(metadata: str | None) -> str:
+    """The caller's ten digit number from the web app's dispatch metadata, or ""."""
+    try:
+        number = json.loads(metadata or "{}").get("caller_number", "")
+    except (json.JSONDecodeError, AttributeError):
+        return ""
+    return "".join(ch for ch in str(number) if ch.isdigit())[-10:]
+
+
+def masked_mobile(mobile: str) -> str:
+    return f"••••••{mobile[-4:]}"
+
 
 @dataclass
 class BankSessionData:
     db: BankDB
     verified_account: str | None = None
     verification_attempts: int = 0
+    # the number the call comes from ("" if unknown); a registered mobile skips the OTP
+    caller_number: str = ""
+    # an account that matched on DOB but still needs the OTP sent to its registered mobile
+    pending_account: str | None = None
+    otp: str | None = None
+    otp_attempts: int = 0
     language: str = "en-IN"
     # once the caller has asked for their balance, the dashboard shows it too
     balance_shown: bool = False
@@ -57,14 +100,41 @@ class BankSessionData:
     room: rtc.Room | None = None
 
 
-class BankAgent(Agent):
-    def __init__(self) -> None:
+async def fail_verification(context: RunContext[BankSessionData]) -> str:
+    """Hang up once the agent has spoken its reply to this tool call."""
+    context.disallow_interruptions()
+    session = context.session
+    context.speech_handle.add_done_callback(lambda _: session.shutdown())
+    await publish(
+        context.userdata.room, {"type": "call_ended", "reason": "verification_failed"}
+    )
+    return VERIFICATION_FAILED
+
+
+class BankingTools(Agent):
+    """The tools shared by Priya and the colleague she transfers calls to."""
+
+    def __init__(
+        self, instructions: str, chat_ctx: llm.ChatContext | None = None
+    ) -> None:
         super().__init__(
             # A Large Language Model (LLM) is your agent's brain, processing user input and generating a response
             # See all available models at https://docs.livekit.io/agents/models/llm/
             llm=inference.LLM(model="openai/gpt-4.1-mini"),
-            instructions=prompts.instructions(bank_name=BANK_NAME),
+            instructions=instructions,
+            chat_ctx=chat_ctx,
         )
+
+    async def _verified(self, data: BankSessionData, account) -> str:
+        data.verified_account = account.account_number
+        logger.info("verified account ending %s", account.account_number[-4:])
+        await publish_customer(
+            data.room,
+            data.db,
+            account.account_number,
+            include_balance=data.balance_shown,
+        )
+        return f"Verified. The customer's first name is {account.customer_name.split()[0]}."
 
     @function_tool
     async def verify_customer(
@@ -97,18 +167,74 @@ class BankAgent(Agent):
                 )
                 act.status = "error"
                 act.summary = f"no match (attempt {data.verification_attempts}/{MAX_VERIFICATION_ATTEMPTS})"
-                return "No customer matches these details. Ask the customer to repeat them."
+            elif account.mobile == data.caller_number:
+                act.summary = f"{account.customer_name} · acct ••{account.account_number[-4:]} · verified (registered mobile)"
+            else:
+                act.summary = f"{account.customer_name} · acct ••{account.account_number[-4:]} · unregistered caller, OTP needed"
 
-            data.verified_account = account.account_number
-            logger.info("verified account ending %s", account.account_number[-4:])
-            act.summary = f"{account.customer_name} · acct ••{account.account_number[-4:]} · verified"
-        await publish_customer(
-            data.room,
-            data.db,
-            account.account_number,
-            include_balance=data.balance_shown,
+        if account is None:
+            if data.verification_attempts >= MAX_VERIFICATION_ATTEMPTS:
+                return await fail_verification(context)
+            return "No customer matches these details. Ask the customer to repeat them."
+        if account.mobile == data.caller_number:
+            return await self._verified(data, account)
+
+        # Calling from another number: confirm with an OTP sent to the registered mobile
+        data.pending_account = account.account_number
+        data.otp = f"{random.randint(0, 9999):04d}"
+        data.otp_attempts = 0
+        async with activity(
+            data.room, "send_otp", f"SMS to {masked_mobile(account.mobile)}"
+        ):
+            await publish(
+                data.room,
+                {
+                    "type": "otp",
+                    "status": "sent",
+                    "to_masked": masked_mobile(account.mobile),
+                    "code": data.otp,
+                    "ts": time.time(),
+                },
+            )
+        return (
+            "The caller is not calling from the registered mobile. A four digit OTP was "
+            f"sent to the registered mobile ending {account.mobile[-4:]}. Ask the "
+            "customer to read it out."
         )
-        return f"Verified. The customer's first name is {account.customer_name.split()[0]}."
+
+    @function_tool
+    async def verify_otp(self, context: RunContext[BankSessionData], otp: str) -> str:
+        """Check the OTP the customer read out. Only call this after verify_customer said an OTP was sent.
+
+        Args:
+            otp: The four digit OTP, as digits only (e.g. "0391").
+        """
+        data = context.userdata
+        if data.pending_account is None or data.otp is None:
+            return "No OTP has been sent. Verify the customer first."
+
+        code = "".join(ch for ch in otp if ch.isdigit())
+        async with activity(data.room, "verify_otp", "checking OTP") as act:
+            matched = code == data.otp
+            if matched:
+                account = await asyncio.to_thread(
+                    data.db.get_account, data.pending_account
+                )
+                data.pending_account = data.otp = None
+                act.summary = f"OTP matched · {account.customer_name} verified"
+            else:
+                data.otp_attempts += 1
+                act.status = "error"
+                act.summary = f"wrong OTP (attempt {data.otp_attempts}/{MAX_VERIFICATION_ATTEMPTS})"
+
+        if not matched:
+            if data.otp_attempts >= MAX_VERIFICATION_ATTEMPTS:
+                return await fail_verification(context)
+            return "The OTP does not match. Ask the customer to read it out again."
+        await publish(
+            data.room, {"type": "otp", "status": "verified", "ts": time.time()}
+        )
+        return await self._verified(data, account)
 
     @function_tool
     async def list_credit_cards(self, context: RunContext[BankSessionData]) -> str:
@@ -359,6 +485,93 @@ class BankAgent(Agent):
         )
 
 
+class BankAgent(BankingTools):
+    """Priya, who answers every call."""
+
+    def __init__(self) -> None:
+        super().__init__(prompts.instructions(bank_name=BANK_NAME))
+
+    @function_tool
+    async def transfer_to_human(
+        self, context: RunContext[BankSessionData], reason: str
+    ):
+        """Transfer the call to a senior colleague, for banking requests none of your other tools cover or when the customer asks for a person. Never use it for requests outside banking.
+
+        Args:
+            reason: A short summary of what the customer needs, in English.
+        """
+        data = context.userdata
+        async with activity(data.room, "transfer_to_human", reason) as act:
+            act.summary = f"→ {HUMAN_AGENT_NAME}: {reason}"
+            await publish(
+                data.room,
+                {
+                    "type": "handoff",
+                    "status": "transferring",
+                    "agent_name": HUMAN_AGENT_NAME,
+                    "reason": reason,
+                },
+            )
+        logger.info("transferring call to %s: %s", HUMAN_AGENT_NAME, reason)
+        return HumanAgent(chat_ctx=self.chat_ctx), "Transferring the call."
+
+
+class HumanAgent(BankingTools):
+    """Simulates the human colleague a call is handed over to, with another voice."""
+
+    def __init__(self, chat_ctx: llm.ChatContext | None = None) -> None:
+        super().__init__(
+            prompts.instructions("human_persona", bank_name=BANK_NAME),
+            chat_ctx=chat_ctx,
+        )
+
+    async def on_enter(self) -> None:
+        data = self.session.userdata
+        # Priya puts the caller on hold, then the colleague's voice picks up
+        await self.session.say(
+            HOLD_MESSAGES.get(data.language, HOLD_MESSAGES["en-IN"]),
+            allow_interruptions=False,
+        )
+        await asyncio.sleep(HOLD_SECONDS)
+        if self.session.tts is not None:
+            self.session.tts.update_options(speaker=HUMAN_AGENT_VOICE)
+        await publish(
+            data.room,
+            {"type": "handoff", "status": "connected", "agent_name": HUMAN_AGENT_NAME},
+        )
+        self.session.generate_reply(
+            instructions=(
+                f"You have just picked up the transferred call. Greet the customer, by "
+                f"first name if they are verified, introduce yourself as {HUMAN_AGENT_NAME}, "
+                "a senior customer service officer, say you have the details of their "
+                "request from Priya, and continue helping with it."
+            )
+        )
+
+    @function_tool
+    async def raise_service_request(
+        self, context: RunContext[BankSessionData], category: str, description: str
+    ) -> str:
+        """Raise a service request for a banking need that no other tool covers.
+
+        Args:
+            category: The kind of request, e.g. "loan", "cheque book", "fixed deposit", "dispute", "complaint", "UPI".
+            description: A short summary of what the customer needs, in English.
+        """
+        data = context.userdata
+        if data.verified_account is None:
+            return NOT_VERIFIED
+
+        reference = f"SR{random.randint(100000, 999999)}"
+        async with activity(data.room, "raise_service_request", category) as act:
+            act.summary = f"{reference} · {category}: {description}"
+        logger.info("raised service request %s (%s)", reference, category)
+        return (
+            f"Service request {reference} raised. The {category} team will call the "
+            "customer back within two working days."
+        )
+
+
 server = AgentServer()
 
 
@@ -375,7 +588,11 @@ async def my_agent(ctx: JobContext):
     tts = sarvam.TTS(model="bulbul:v3", target_language_code="en-IN", speaker="priya")
 
     session = AgentSession[BankSessionData](
-        userdata=BankSessionData(db=BankDB(), room=ctx.room),
+        userdata=BankSessionData(
+            db=BankDB(),
+            room=ctx.room,
+            caller_number=caller_number_from(ctx.job.metadata),
+        ),
         # language="unknown" turns on Sarvam's automatic language detection
         stt=sarvam.STT(model="saaras:v4", language="unknown"),
         # Keyterms bias the STT toward distinctive words it would otherwise misspell.
@@ -414,6 +631,16 @@ async def my_agent(ctx: JobContext):
             background_tasks.add(task)
             task.add_done_callback(background_tasks.discard)
 
+    async def _delete_room() -> None:
+        await ctx.delete_room()
+
+    @session.on("close")
+    def _on_close(_) -> None:
+        # The session also closes when the agent hangs up, e.g. after failed
+        # verification: disconnect the caller and end the job too
+        ctx.add_shutdown_callback(_delete_room)
+        ctx.shutdown(reason="session closed")
+
     # Start the session, which initializes the voice pipeline and warms up the models
     await session.start(
         agent=BankAgent(),
@@ -429,6 +656,14 @@ async def my_agent(ctx: JobContext):
 
     # Join the room and connect to the user
     await ctx.connect()
+
+    caller = session.userdata.caller_number
+    async with activity(
+        ctx.room,
+        "incoming_call",
+        f"from {masked_mobile(caller)}" if caller else "from an unknown number",
+    ):
+        pass
 
     # Speak first: a fixed greeting is faster and more predictable than a generated one
     await session.say(prompts.load("greeting", bank_name=BANK_NAME))

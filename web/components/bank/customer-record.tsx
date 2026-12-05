@@ -78,6 +78,9 @@ export function CustomerRecord({ customer }: { customer: Record | null }) {
         >
           <div>
             <Field label="Name">{customer.name}</Field>
+            <Field label="Customer ID">
+              <span className="font-mono">{customer.customer_id}</span>
+            </Field>
             <Field label="Account">
               <span className="font-mono">{customer.account_masked}</span>
               <span className="text-muted-foreground ml-2 font-normal">

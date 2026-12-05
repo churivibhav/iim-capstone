@@ -22,6 +22,7 @@ TRANSACTIONS = "transactions.csv"
 @dataclass
 class Account:
     account_number: str
+    customer_id: str
     customer_name: str
     date_of_birth: str
     mobile: str
@@ -91,6 +92,7 @@ class BankDB:
             seed = self.data_dir / "seed" / name
             if not path.exists() and seed.exists():
                 shutil.copy(seed, path)
+        self._backfill_customer_ids()
 
     # -- low level -----------------------------------------------------------
 
@@ -107,6 +109,21 @@ class BankDB:
             writer.writeheader()
             writer.writerows(asdict(r) for r in rows)
         os.replace(tmp, self.data_dir / name)
+
+    def _backfill_customer_ids(self) -> None:
+        # working data from before customer IDs existed: copy them in from the seed
+        path, seed = self.data_dir / ACCOUNTS, self.data_dir / "seed" / ACCOUNTS
+        if not path.exists() or not seed.exists():
+            return
+        with open(path, newline="", encoding="utf-8") as f:
+            rows = list(csv.DictReader(f))
+        if not rows or "customer_id" in rows[0]:
+            return
+        with open(seed, newline="", encoding="utf-8") as f:
+            ids = {r["account_number"]: r["customer_id"] for r in csv.DictReader(f)}
+        for row in rows:
+            row["customer_id"] = ids.get(row["account_number"], "")
+        self._write(ACCOUNTS, Account, [Account(**row) for row in rows])
 
     # -- accounts ------------------------------------------------------------
 

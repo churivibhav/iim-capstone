@@ -104,6 +104,7 @@ def customer_snapshot(
         "type": "customer",
         "verified": True,
         "name": account.customer_name,
+        "customer_id": account.customer_id,
         "account_masked": f"•••• {account.account_number[-4:]}",
         "account_type": account.account_type,
         "branch": account.branch,

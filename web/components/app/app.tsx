@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { TokenSource } from 'livekit-client';
 import { useSession } from '@livekit/components-react';
 import { WarningIcon } from '@phosphor-icons/react/dist/ssr';
@@ -36,16 +36,25 @@ export function App({ tokenServerId, tokenEndpoint, agentName, agentDeployment }
     [tokenServerId, tokenEndpoint]
   );
 
+  // the number the simulated call comes from; the agent skips the OTP for a registered mobile
+  const [callerNumber, setCallerNumber] = useState('');
+
   const session = useSession(
     tokenSource,
-    agentName ? { agentName, deployment: agentDeployment || undefined } : undefined
+    agentName
+      ? {
+          agentName,
+          agentMetadata: JSON.stringify({ caller_number: callerNumber }),
+          deployment: agentDeployment || undefined,
+        }
+      : undefined
   );
 
   return (
     <AgentSessionProvider session={session}>
       <AppSetup />
       <main className="grid h-svh grid-cols-1 place-content-center">
-        <ViewController />
+        <ViewController callerNumber={callerNumber} onCallerNumberChange={setCallerNumber} />
       </main>
       <StartAudioButton label="Start Audio" />
       <Toaster

@@ -37,7 +37,7 @@ Call as **Rahul Deshmukh**:
 
 Speak in Marathi or Hindi to show off the multilingual side, and switch to English partway through.
 
-| # | You say (in any of the 4 languages) | Agent does | Watch on the dashboard |
+| # | You say (in any of the 11 languages) | Agent does | Watch on the dashboard |
 |---|-------------------------------------|------------|------------------------|
 | 1 | "I see payments on my credit card that I didn't make." | Asks for the last 4 account digits and your date of birth | Language badge follows your language |
 | 2 | "4821, 12 April 1985" | Verifies you and lists your cards | Customer record appears with **verified**. Activity shows `verify_customer` and `list_credit_cards` |
@@ -72,7 +72,11 @@ All the details are in [data/seed/](data/seed/).
 - **Hindi:** "नमस्ते, मेरा क्रेडिट कार्ड चोरी हो गया है, कृपया उसे बंद कर दीजिए।" (Priya Sharma)
 - **Marathi:** "नमस्कार, माझ्या खात्यात किती शिल्लक आहे?" (Sneha Kulkarni)
 - **Gujarati:** "નમસ્તે, મારે મારું ક્રેડિટ કાર્ડ બંધ કરાવવું છે." (Amit Patel). It should ask which of the 2 cards.
+- **Tamil:** "ஒரு வருட நிலையான வைப்புத்தொகைக்கு வட்டி விகிதம் என்ன?" (FD rate for one year, no verification needed). The badge should switch to Tamil.
+- **Bengali:** "সেভিংস অ্যাকাউন্ট খুলতে কী কী কাগজপত্র লাগবে?" (documents to open a savings account).
+- **All 11 languages:** English, Hindi, Bengali, Gujarati, Kannada, Malayalam, Marathi, Odia, Punjabi, Tamil and Telugu. Any of them works, and you can switch mid-call.
 - **Language switch:** start in Gujarati, then say "Sorry, let me speak English". The reply and the language badge should switch.
+- **No verification needed:** ask "What's the FD rate?" The agent asks for the tenure. Say "one and a half years" and it gives the general and senior citizen rates plus the best rate available. Ask "What documents do I need to open a savings account?" for the KYC list. Neither asks you to verify. The rates in `data/seed/fd_rates.csv` follow HDFC Bank's tenure bands, but the numbers are illustrative.
 - **OTP from an unregistered number:** start the call from a number such as 9000012345 and verify as Rahul. The agent says an OTP was sent to the mobile ending 2345. Read out the code from the SMS panel.
 - **Failed verification:** give a wrong date of birth 3 times, or a wrong OTP 3 times. The agent politely says it can't verify you or go ahead with the request, suggests visiting a branch, and hangs up. The activity log shows red `error` rows, and the page returns to the start screen with a toast.
 - **Transfer to a human:** after verifying, ask "I want to apply for a home loan" or "Can I speak to a person?". Priya puts you on hold, and Rohan (a different voice) greets you by name and raises a service request with a reference number.

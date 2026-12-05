@@ -2,15 +2,9 @@
 
 import { motion } from 'motion/react';
 import type { CustomerCard, CustomerRecord as Record } from '@/hooks/useBankEvents';
+import { LANGUAGES } from '@/lib/languages';
 import { cn } from '@/lib/shadcn/utils';
 import { Panel, StatusPill } from './panel';
-
-const LANGUAGE_NAMES: { [code: string]: string } = {
-  'en-IN': 'English',
-  'hi-IN': 'Hindi',
-  'mr-IN': 'Marathi',
-  'gu-IN': 'Gujarati',
-};
 
 // Briefly highlights its content whenever `value` changes, to draw the eye to updates
 function Flash({
@@ -92,7 +86,7 @@ export function CustomerRecord({ customer }: { customer: Record | null }) {
               <span className="font-mono">{customer.mobile_masked}</span>
             </Field>
             <Field label="Language">
-              {LANGUAGE_NAMES[customer.language_pref] ?? customer.language_pref}
+              {LANGUAGES[customer.language_pref]?.name ?? customer.language_pref}
             </Field>
             {customer.balance !== undefined && (
               <Field label="Balance">

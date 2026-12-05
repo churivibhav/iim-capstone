@@ -26,7 +26,7 @@ from livekit.agents import (
 from livekit.plugins import ai_coustics, sarvam
 
 import prompts
-from bank_db import BankDB
+from bank_db import BankDB, tenure_days
 from ui_events import activity, format_inr, publish, publish_customer
 
 logger = logging.getLogger("agent")
@@ -35,13 +35,22 @@ load_dotenv(".env.local")
 
 BANK_NAME = "Sahyadri Bank"
 
-# Languages supported in the demo, keyed by the base language Sarvam STT detects.
-# The value is the BCP-47 code Sarvam TTS expects.
+# The 11 languages Sarvam's bulbul:v3 voice speaks, keyed by the base language Sarvam
+# STT detects. The value is the BCP-47 code Sarvam TTS expects.
 SUPPORTED_LANGUAGES = {
     "en": "en-IN",
     "hi": "hi-IN",
-    "mr": "mr-IN",
+    "bn": "bn-IN",
     "gu": "gu-IN",
+    "kn": "kn-IN",
+    "ml": "ml-IN",
+    "mr": "mr-IN",
+    # Sarvam's code for Odia is "od"; "or" is the ISO 639-1 code
+    "od": "od-IN",
+    "or": "od-IN",
+    "pa": "pa-IN",
+    "ta": "ta-IN",
+    "te": "te-IN",
 }
 
 MAX_VERIFICATION_ATTEMPTS = 3
@@ -66,6 +75,13 @@ HOLD_MESSAGES = {
     "hi-IN": "कृपया लाइन पर बने रहिए, मैं आपकी कॉल अपने वरिष्ठ सहकर्मी को ट्रांसफर कर रही हूँ।",
     "mr-IN": "कृपया लाइनवर थांबा, मी तुमचा कॉल माझ्या वरिष्ठ सहकाऱ्याकडे ट्रान्सफर करत आहे.",
     "gu-IN": "કૃપા કરીને લાઇન પર રહો, હું તમારો કૉલ મારા વરિષ્ઠ સહકર્મીને ટ્રાન્સફર કરું છું.",
+    "bn-IN": "অনুগ্রহ করে লাইনে থাকুন, আমি আপনার কলটি আমার সিনিয়র সহকর্মীর কাছে ট্রান্সফার করছি।",
+    "kn-IN": "ದಯವಿಟ್ಟು ಲೈನ್‌ನಲ್ಲಿರಿ, ನಾನು ನಿಮ್ಮ ಕರೆಯನ್ನು ನನ್ನ ಹಿರಿಯ ಸಹೋದ್ಯೋಗಿಗೆ ವರ್ಗಾಯಿಸುತ್ತಿದ್ದೇನೆ.",
+    "ml-IN": "ദയവായി ലൈനിൽ തുടരുക, ഞാൻ നിങ്ങളുടെ കോൾ എന്റെ സീനിയർ സഹപ്രവർത്തകന് കൈമാറുകയാണ്.",
+    "od-IN": "ଦୟାକରି ଲାଇନରେ ରୁହନ୍ତୁ, ମୁଁ ଆପଣଙ୍କ କଲ୍ ମୋର ବରିଷ୍ଠ ସହକର୍ମୀଙ୍କୁ ଟ୍ରାନ୍ସଫର କରୁଛି।",  # noqa: RUF001
+    "pa-IN": "ਕਿਰਪਾ ਕਰਕੇ ਲਾਈਨ 'ਤੇ ਬਣੇ ਰਹੋ, ਮੈਂ ਤੁਹਾਡੀ ਕਾਲ ਆਪਣੇ ਸੀਨੀਅਰ ਸਾਥੀ ਨੂੰ ਟ੍ਰਾਂਸਫਰ ਕਰ ਰਹੀ ਹਾਂ।",
+    "ta-IN": "தயவுசெய்து லைனில் இருங்கள், உங்கள் அழைப்பை என் மூத்த சக ஊழியரிடம் மாற்றுகிறேன்.",
+    "te-IN": "దయచేసి లైన్‌లో ఉండండి, నేను మీ కాల్‌ను నా సీనియర్ సహోద్యోగికి బదిలీ చేస్తున్నాను.",
 }
 
 
@@ -235,6 +251,67 @@ class BankingTools(Agent):
             data.room, {"type": "otp", "status": "verified", "ts": time.time()}
         )
         return await self._verified(data, account)
+
+    # -- general information: no verification needed ----------------------------
+
+    @function_tool
+    async def get_fd_rate(
+        self,
+        context: RunContext[BankSessionData],
+        years: int = 0,
+        months: int = 0,
+        days: int = 0,
+    ) -> str:
+        """Get the fixed deposit interest rate for a tenure. Anyone can ask; no verification needed. Ask the customer for the tenure first if they haven't said it.
+
+        Args:
+            years: Whole years of the tenure, e.g. 1 for "one year and six months".
+            months: Remaining months of the tenure, e.g. 6 for "one year and six months".
+            days: Remaining days of the tenure.
+        """
+        data = context.userdata
+        total = tenure_days(years, months, days)
+        async with activity(data.room, "get_fd_rate", f"{total} days") as act:
+            rate, rates = await asyncio.gather(
+                asyncio.to_thread(data.db.fd_rate, total),
+                asyncio.to_thread(data.db.fd_rates),
+            )
+            best = max(rates, key=lambda r: float(r.general_rate))
+            if rate is None:
+                act.status, act.summary = "error", f"{total} days is out of range"
+                return "Fixed deposits are available for 7 days to 10 years. Ask the customer for a tenure in that range."
+            act.summary = (
+                f"{rate.tenure}: {rate.general_rate}% (senior {rate.senior_rate}%)"
+            )
+        return (
+            f"For {rate.tenure}, the rate is {rate.general_rate}% a year, or "
+            f"{rate.senior_rate}% for senior citizens aged 60 and above. The highest "
+            f"rate is {best.general_rate}% for {best.tenure}. Rates are for deposits "
+            "below 3 crore rupees and may change."
+        )
+
+    @function_tool
+    async def get_account_opening_documents(
+        self, context: RunContext[BankSessionData]
+    ) -> str:
+        """Get the documents needed to open a savings account. Anyone can ask; no verification needed."""
+        data = context.userdata
+        async with activity(
+            data.room, "get_account_opening_documents", "savings account KYC"
+        ) as act:
+            docs = await asyncio.to_thread(data.db.account_documents)
+            act.summary = f"{len(docs)} items"
+        by_category: dict[str, list[str]] = {}
+        for d in docs:
+            by_category.setdefault(d.category, []).append(d.document)
+        return (
+            f"Identity proof, any one of: {'; '.join(by_category['identity'])}. "
+            f"Address proof, any one of: {'; '.join(by_category['address'])}. "
+            f"Also needed: {'; '.join(by_category['other'])}. "
+            f"Notes: {' '.join(by_category['note'])}"
+        )
+
+    # -- verified customers only -------------------------------------------------
 
     @function_tool
     async def list_credit_cards(self, context: RunContext[BankSessionData]) -> str:
@@ -598,7 +675,15 @@ async def my_agent(ctx: JobContext):
         # Keyterms bias the STT toward distinctive words it would otherwise misspell.
         # See more at https://docs.livekit.io/agents/models/stt/keyterms/
         stt_context_options=STTContextOptions(
-            keyterms=[BANK_NAME, "credit card", "RuPay", "Visa", "Mastercard"],
+            keyterms=[
+                BANK_NAME,
+                "credit card",
+                "RuPay",
+                "Visa",
+                "Mastercard",
+                "fixed deposit",
+                "Form 60",
+            ],
             keyterm_detection={"enabled": True},
         ),
         tts=tts,

@@ -1,0 +1,20 @@
+category,document
+identity,Aadhaar card
+identity,PAN card
+identity,Passport
+identity,Driving licence
+identity,Voter ID card
+identity,NREGA job card
+address,Aadhaar card
+address,Passport
+address,Driving licence
+address,Voter ID card
+address,"Utility bill (electricity, telephone, water or gas) not older than 2 months"
+address,Bank passbook or account statement
+address,Letter from a gazetted officer confirming the address
+other,Two recent passport size photographs
+other,"PAN card, or Form 60 if the customer has no PAN"
+other,"Filled account opening form, from the branch or the bank's website"
+note,"Aadhaar, passport, driving licence and voter ID each count as both identity and address proof."
+note,Existing customers can open another savings account through net banking or the mobile app.
+note,"A zero balance basic savings account can be opened with relaxed KYC, and upgraded later with full KYC."

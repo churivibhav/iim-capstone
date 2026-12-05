@@ -1,13 +1,22 @@
 import asyncio
 import csv
 import shutil
+import typing
 from pathlib import Path
 
 import pytest
 from livekit.agents import AgentSession, inference
+from livekit.plugins.sarvam.models import SarvamTTSLanguages
 
-from agent import BankAgent, BankSessionData, HumanAgent, caller_number_from
-from bank_db import ACCOUNTS, BankDB
+from agent import (
+    HOLD_MESSAGES,
+    SUPPORTED_LANGUAGES,
+    BankAgent,
+    BankSessionData,
+    HumanAgent,
+    caller_number_from,
+)
+from bank_db import ACCOUNTS, BankDB, tenure_days
 from ui_events import customer_snapshot, format_inr
 
 SEED_DIR = Path(__file__).resolve().parents[2] / "data" / "seed"
@@ -59,6 +68,41 @@ def test_caller_number_from() -> None:
     assert caller_number_from("") == ""
     assert caller_number_from("not json") == ""
     assert caller_number_from('["a list"]') == ""
+
+
+def test_fd_rates(db: BankDB) -> None:
+    assert tenure_days(months=6) == 182
+    assert tenure_days(years=1) == 365
+    assert tenure_days(months=21) == 638
+    assert db.fd_rate(tenure_days(months=6)).tenure == "90 days to 6 months"
+    assert db.fd_rate(tenure_days(months=9)).tenure == "6 months 1 day to 9 months"
+    assert db.fd_rate(tenure_days(months=12)).tenure == "1 year to less than 15 months"
+    assert db.fd_rate(tenure_days(years=1, months=9)).tenure == "21 months to 2 years"
+    assert db.fd_rate(tenure_days(years=5)).general_rate == "6.15"
+    assert db.fd_rate(tenure_days(days=3)) is None
+    assert db.fd_rate(tenure_days(years=11)) is None
+
+    # the tenure ranges cover 7 days to 10 years with no gaps or overlaps
+    rates = db.fd_rates()
+    assert rates[0].min_days == "7" and rates[-1].max_days == "3650"
+    for a, b in zip(rates, rates[1:]):
+        assert int(b.min_days) == int(a.max_days) + 1
+
+
+def test_account_documents(db: BankDB) -> None:
+    categories = {d.category for d in db.account_documents()}
+    assert categories == {"identity", "address", "other", "note"}
+
+
+def test_supported_languages() -> None:
+    # the 11 languages bulbul:v3 speaks (the IN22 ones need bulbul:v4-flash)
+    assert set(SUPPORTED_LANGUAGES.values()) == {
+        "en-IN", "hi-IN", "bn-IN", "gu-IN", "kn-IN", "ml-IN",
+        "mr-IN", "od-IN", "pa-IN", "ta-IN", "te-IN",
+    }  # fmt: skip
+    assert set(SUPPORTED_LANGUAGES.values()) <= set(typing.get_args(SarvamTTSLanguages))
+    assert SUPPORTED_LANGUAGES["od"] == SUPPORTED_LANGUAGES["or"] == "od-IN"
+    assert set(HOLD_MESSAGES) == set(SUPPORTED_LANGUAGES.values())
 
 
 def test_block_and_replace_card(db: BankDB) -> None:
@@ -181,6 +225,52 @@ async def test_hangs_up_after_three_failed_verifications(db: BankDB) -> None:
 
     assert userdata.verification_attempts == 3
     assert userdata.verified_account is None
+
+
+@pytest.mark.asyncio
+async def test_general_information_needs_no_verification(db: BankDB) -> None:
+    userdata = BankSessionData(db=db)
+    async with AgentSession[BankSessionData](userdata=userdata) as session:
+        await session.start(BankAgent())
+
+        result = await session.run(
+            user_input="What interest rate do you give on a fixed deposit?"
+        )
+        # it needs the tenure first, and doesn't ask the caller to verify
+        assert not any(
+            getattr(e.item, "name", None) == "verify_customer" for e in result.events
+        )
+
+        result = await session.run(user_input="For one year.")
+        result.expect.contains_function_call(name="get_fd_rate", arguments={"years": 1})
+        result.expect.contains_message(role="assistant")
+
+        result = await session.run(
+            user_input="And what documents do I need to open a savings account?"
+        )
+        result.expect.contains_function_call(name="get_account_opening_documents")
+
+    assert userdata.verified_account is None
+
+
+@pytest.mark.asyncio
+async def test_replies_in_tamil_script(db: BankDB) -> None:
+    async with AgentSession[BankSessionData](
+        userdata=BankSessionData(db=db)
+    ) as session:
+        await session.start(BankAgent())
+        result = await session.run(
+            user_input="ஒரு வருட நிலையான வைப்புத்தொகைக்கு வட்டி விகிதம் என்ன?"
+        )
+        replies = [
+            "".join(c for c in e.item.content if isinstance(c, str))
+            for e in result.events
+            if e.type == "message"
+        ]
+
+    assert any(any("\u0b80" <= ch <= "\u0bff" for ch in reply) for reply in replies), (
+        replies
+    )
 
 
 @pytest.mark.asyncio

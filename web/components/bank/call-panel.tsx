@@ -12,14 +12,8 @@ import { AgentAudioVisualizerBar } from '@/components/agents-ui/agent-audio-visu
 import { AgentChatTranscript } from '@/components/agents-ui/agent-chat-transcript';
 import { AgentControlBar } from '@/components/agents-ui/agent-control-bar';
 import type { HandoffEvent } from '@/hooks/useBankEvents';
+import { LANGUAGES } from '@/lib/languages';
 import { StatusPill } from './panel';
-
-const LANGUAGE_BADGES: { [code: string]: string } = {
-  'en-IN': 'EN · English',
-  'hi-IN': 'हिं · Hindi',
-  'mr-IN': 'मरा · Marathi',
-  'gu-IN': 'ગુજ · Gujarati',
-};
 
 const AGENT_STATE_LABELS: { [state: string]: string } = {
   listening: 'Listening',
@@ -83,7 +77,11 @@ export function CallPanel({
           <StatusPill tone={agent.isConnected ? 'green' : 'amber'}>
             {agent.isConnected ? 'Connected' : 'Waiting for agent'}
           </StatusPill>
-          <StatusPill tone="blue">{LANGUAGE_BADGES[language] ?? language}</StatusPill>
+          <StatusPill tone="blue">
+            {LANGUAGES[language]
+              ? `${LANGUAGES[language].native} · ${LANGUAGES[language].name}`
+              : language}
+          </StatusPill>
           {handoff && (
             <StatusPill tone="amber">
               {handoff.status === 'connected'

@@ -63,21 +63,16 @@ export default function RootLayout({ children }: RootLayoutProps) {
           enableSystem
           disableTransitionOnChange
         >
-          <header className="fixed top-0 left-0 z-50 hidden w-full flex-row justify-between p-6 md:flex">
+          <header className="fixed top-0 left-0 z-50 hidden w-full flex-row items-start justify-between p-6 md:flex">
             <a
               target="_blank"
               rel="noopener noreferrer"
-              href="https://livekit.io"
-              className="scale-100 transition-transform duration-300 hover:scale-110"
+              href="https://iimmumbai.ac.in"
+              className="scale-100 rounded-md bg-white p-1 shadow-sm transition-transform duration-300 hover:scale-105"
             >
+              {/* white tile so the logo's white background looks intended in dark mode too */}
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/lk-logo.svg" alt="LiveKit Logo" className="block size-6 dark:hidden" />
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src="/lk-logo-dark.svg"
-                alt="LiveKit Logo"
-                className="hidden size-6 dark:block"
-              />
+              <img src="/iim-mumbai-logo.jpeg" alt="IIM Mumbai" className="block h-8 w-auto" />
             </a>
             <span className="text-foreground font-mono text-xs font-bold tracking-wider uppercase">
               Built with{' '}

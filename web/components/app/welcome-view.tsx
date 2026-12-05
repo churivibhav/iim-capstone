@@ -1,4 +1,5 @@
 import { Button } from '@/components/ui/button';
+import { LANGUAGES } from '@/lib/languages';
 
 function WelcomeImage() {
   return (
@@ -49,9 +50,20 @@ export const WelcomeView = ({
         <p className="text-foreground max-w-prose pt-1 leading-6 font-medium">
           Sahyadri Bank customer service
         </p>
-        <p className="text-muted-foreground max-w-prose text-sm">
-          Call in English, Hindi, Marathi or Gujarati
-        </p>
+        {/* hover (or focus) to list the languages */}
+        <div className="group flex flex-col items-center">
+          <p
+            tabIndex={0}
+            className="text-muted-foreground group-hover:text-foreground max-w-prose cursor-default text-sm underline decoration-dotted underline-offset-4 outline-none"
+          >
+            Call in English or 10 Indian languages
+          </p>
+          <p className="text-muted-foreground invisible mt-1 max-w-sm text-xs leading-5 opacity-0 transition-opacity duration-200 group-focus-within:visible group-focus-within:opacity-100 group-hover:visible group-hover:opacity-100">
+            {Object.values(LANGUAGES)
+              .map(({ name }) => name)
+              .join(' · ')}
+          </p>
+        </div>
 
         <form
           className="mt-6 flex w-64 flex-col gap-3"
@@ -88,38 +100,31 @@ export const WelcomeView = ({
           </Button>
         </form>
 
-        <p className="text-muted-foreground mt-4 max-w-xs text-xs leading-5">
-          Registered mobiles:{' '}
-          {DEMO_CALLERS.map(({ name, mobile }, i) => (
-            <span key={mobile}>
-              {i > 0 && ', '}
-              <button
-                type="button"
-                onClick={() => onCallerNumberChange(mobile)}
-                className="hover:text-foreground underline underline-offset-2"
-              >
-                {name}
-              </button>
-            </span>
-          ))}
-          . Any other number is verified with an OTP.
-        </p>
-      </section>
-
-      <div className="fixed bottom-5 left-0 flex w-full items-center justify-center">
-        <p className="text-muted-foreground max-w-prose pt-1 text-xs leading-5 font-normal text-pretty md:text-sm">
-          Need help getting set up? Check out the{' '}
-          <a
-            target="_blank"
-            rel="noopener noreferrer"
-            href="https://docs.livekit.io/agents/start/voice-ai/"
-            className="underline"
+        {/* hover (or focus) to reveal the demo numbers; the space is kept so nothing jumps */}
+        <div className="group mt-4 flex flex-col items-center">
+          <span
+            tabIndex={0}
+            className="text-muted-foreground group-hover:text-foreground cursor-default text-xs underline decoration-dotted underline-offset-2 outline-none"
           >
-            Voice AI quickstart
-          </a>
-          .
-        </p>
-      </div>
+            Registered mobiles
+          </span>
+          <p className="text-muted-foreground invisible mt-2 max-w-xs text-xs leading-5 opacity-0 transition-opacity duration-200 group-focus-within:visible group-focus-within:opacity-100 group-hover:visible group-hover:opacity-100">
+            {DEMO_CALLERS.map(({ name, mobile }, i) => (
+              <span key={mobile}>
+                {i > 0 && ', '}
+                <button
+                  type="button"
+                  onClick={() => onCallerNumberChange(mobile)}
+                  className="hover:text-foreground underline underline-offset-2"
+                >
+                  {name}
+                </button>
+              </span>
+            ))}
+            . Any other number is verified with an OTP.
+          </p>
+        </div>
+      </section>
     </div>
   );
 };

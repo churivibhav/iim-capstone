@@ -5,7 +5,7 @@ layout: intro
 title: Sahyadri Bank - Multilingual Voice Customer Service
 info: |
   IIM Mumbai capstone project. A voice agent for banking customer service in
-  English, Hindi, Marathi and Gujarati, built with LiveKit and Sarvam AI.
+  English and 10 Indian languages, built with LiveKit and Sarvam AI.
 transition: slide-left
 mdc: true
 exportFilename: sahyadri-bank-demo
@@ -15,7 +15,7 @@ exportFilename: sahyadri-bank-demo
 
 ## Multilingual Voice Customer Service
 
-Banking support that speaks English, Hindi, Marathi and Gujarati
+Banking support that speaks English and 10 Indian languages
 
 <div class="pt-8 text-sm opacity-70">
 IIM Mumbai Capstone · built with LiveKit and Sarvam AI
@@ -63,9 +63,7 @@ mindmap
   root((Priya))
     Languages
       English
-      Hindi
-      Marathi
-      Gujarati
+      10 Indian languages
       Switches mid call
     Verifies the caller
       Last 4 digits of account
@@ -212,7 +210,7 @@ flowchart LR
 
 - No language menu: the customer just speaks
 - A customer who switches language mid-call gets the answer in the new language
-- Hindi and Marathi replies are written in Devanagari, Gujarati in Gujarati script, so the voice pronounces them correctly
+- Each language is written in its own script (Devanagari, Bengali, Gurmukhi, Tamil and so on), so the voice pronounces it correctly
 - Amounts are written as digits (₹1,84,520.75), which the voice reads in each language
 
 </v-clicks>

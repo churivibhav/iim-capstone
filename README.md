@@ -2,7 +2,7 @@
 
 IIM Mumbai Capstone Project
 
-A voice agent that handles bank customer service calls in **English, Hindi, Marathi and Gujarati**. A web dashboard shows, live, what the agent looks up and changes.
+A voice agent that handles bank customer service calls in **English and 10 Indian languages** (Hindi, Bengali, Gujarati, Kannada, Malayalam, Marathi, Odia, Punjabi, Tamil and Telugu), all the languages Sarvam's bulbul:v3 voice speaks. A web dashboard shows, live, what the agent looks up and changes.
 
 ## The problem
 
@@ -85,7 +85,7 @@ Open <http://localhost:3000>, click **Start call** and allow microphone access.
 
 ## Roadmap
 
-1. ~~Configure Sarvam for Hindi, Marathi and Gujarati~~ (done, with automatic language detection).
+1. ~~Configure Sarvam for Indian languages~~ (done: English and 10 Indian languages, with automatic language detection).
 2. ~~Banking dashboard~~ (done: live customer record and activity log).
 3. ~~Fictional customer and card records~~ (done: CSV files in `data/`).
 4. ~~Card block, replacement, address and balance tools~~ (done). Forms and internet-banking requests are still to do.

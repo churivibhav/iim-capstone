@@ -17,6 +17,9 @@ from pathlib import Path
 ACCOUNTS = "accounts.csv"
 CARDS = "credit_cards.csv"
 TRANSACTIONS = "transactions.csv"
+# reference data, the same for every customer
+FD_RATES = "fd_rates.csv"
+DOCUMENTS = "account_documents.csv"
 
 
 @dataclass
@@ -78,6 +81,29 @@ class Transaction:
     channel: str
 
 
+@dataclass
+class FdRate:
+    min_days: str
+    max_days: str
+    tenure: str
+    general_rate: str
+    senior_rate: str
+
+
+@dataclass
+class Document:
+    category: str
+    document: str
+
+
+def tenure_days(years: int = 0, months: int = 0, days: int = 0) -> int:
+    """A deposit tenure in days, matching the day ranges in fd_rates.csv.
+
+    A month counts as 1/12 of a 365 day year, rounded down: 6 months is 182 days.
+    """
+    return years * 365 + months * 365 // 12 + days
+
+
 def default_data_dir() -> Path:
     env = os.environ.get("BANK_DATA_DIR")
     return Path(env) if env else Path(__file__).resolve().parents[2] / "data"
@@ -87,7 +113,7 @@ class BankDB:
     def __init__(self, data_dir: Path | None = None) -> None:
         self.data_dir = data_dir or default_data_dir()
         self._lock = threading.Lock()
-        for name in (ACCOUNTS, CARDS, TRANSACTIONS):
+        for name in (ACCOUNTS, CARDS, TRANSACTIONS, FD_RATES, DOCUMENTS):
             path = self.data_dir / name
             seed = self.data_dir / "seed" / name
             if not path.exists() and seed.exists():
@@ -236,3 +262,18 @@ class BankDB:
         ]
         txns.sort(key=lambda t: (t.date, t.txn_id), reverse=True)
         return txns[:limit]
+
+    # -- reference data ------------------------------------------------------
+
+    def fd_rates(self) -> list[FdRate]:
+        return self._read(FD_RATES, FdRate)
+
+    def fd_rate(self, days: int) -> FdRate | None:
+        """The fixed deposit rate for a tenure in days, or None outside 7 days to 10 years."""
+        return next(
+            (r for r in self.fd_rates() if int(r.min_days) <= days <= int(r.max_days)),
+            None,
+        )
+
+    def account_documents(self) -> list[Document]:
+        return self._read(DOCUMENTS, Document)
